@@ -34,3 +34,5 @@ use the editor.
 - All balances and reports are derived from the transaction list by `src/lib/ledger.ts`; never store running totals. Why: edits and deletes can then never drift.
 - Transactions persist in browser localStorage via `src/hooks/use-ledger.ts`, with no backend or login. Why: the user asked for instant use without sign-in.
 - Accounting logic stays in pure functions under `src/lib` with tests in `src/test`. Why: the rules must be testable without the UI.
+
+- Income sources use a backward-compatible optional transaction field; Salary retains the legacy income account ID and other sources resolve to dynamic income accounts in the pure ledger engine. Why: custom sources and old entries must balance without mutable account registries.

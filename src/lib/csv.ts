@@ -160,6 +160,14 @@ export function guessRow(description: string, inflow: boolean): Guess {
   return { type: "expense", category, channel };
 }
 
+export function guessIncomeSource(description: string): string {
+  if (/salary|payroll/i.test(description)) return "Salary";
+  if (/wage/i.test(description)) return "Wages";
+  if (/business|profit/i.test(description)) return "Business Profit";
+  if (/freelance|consult/i.test(description)) return "Freelance / Consulting";
+  return "Other Income";
+}
+
 export const SAMPLE_CSV = `Date,Narration,Debit,Credit
 01/12/2026,SALARY CREDIT ACME PVT LTD,,60000
 03/12/2026,UPI-GPAY-SWIGGY ORDER,450,
@@ -178,6 +186,7 @@ export interface CsvOverride {
   type?: TxType;
   category?: ExpenseCategoryId;
   channel?: Channel;
+  incomeSource?: string;
   amount?: string;
 }
 
@@ -250,6 +259,9 @@ export function reviewCsv(
       category,
       channel: override.channel ?? guess.channel,
       account: "bank",
+      ...(type === "income"
+        ? { incomeSource: override.incomeSource ?? guessIncomeSource(description) }
+        : {}),
     };
     const posting = getPosting(input);
     const account =

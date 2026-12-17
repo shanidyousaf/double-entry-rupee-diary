@@ -36,9 +36,18 @@ interface Props {
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => void;
   onImport: (inputs: TxInput[]) => void;
+  sources: string[];
+  onCreateIncomeSource: (name: string) => string;
 }
 
-export function LedgerView({ transactions, onEdit, onDelete, onImport }: Props) {
+export function LedgerView({
+  transactions,
+  onEdit,
+  onDelete,
+  onImport,
+  sources,
+  onCreateIncomeSource,
+}: Props) {
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState("all");
   const [type, setType] = useState("all");
@@ -52,6 +61,7 @@ export function LedgerView({ transactions, onEdit, onDelete, onImport }: Props) 
       if (!q) return true;
       const haystack = [
         t.note,
+        t.incomeSource ?? (t.type === "income" ? "Salary" : ""),
         TYPE_META[t.type].label,
         t.category ? ACCOUNT_BY_ID[t.category].name : "",
         t.channel,
@@ -79,7 +89,13 @@ export function LedgerView({ transactions, onEdit, onDelete, onImport }: Props) 
         </span>
       </div>
 
-      <CsvImport transactions={transactions} onImport={onImport} compact />
+      <CsvImport
+        transactions={transactions}
+        onImport={onImport}
+        sources={sources}
+        onCreateIncomeSource={onCreateIncomeSource}
+        compact
+      />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_12rem]">
         <div className="relative col-span-2 sm:col-span-1">

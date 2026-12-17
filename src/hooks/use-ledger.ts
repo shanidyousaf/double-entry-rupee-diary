@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   addTransaction,
+  addIncomeSource,
   deleteTransaction,
   editTransaction,
   type Transaction,
@@ -35,10 +36,22 @@ const newId = () =>
 
 export function useLedger() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [customIncomeSources, setCustomIncomeSources] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     setTransactions(load());
+    try {
+      const saved: unknown = JSON.parse(
+        window.localStorage.getItem("zbook:income-sources:v1") ?? "[]",
+      );
+      if (Array.isArray(saved))
+        setCustomIncomeSources(
+          saved.filter((s): s is string => typeof s === "string" && !!s.trim()),
+        );
+    } catch {
+      /* Keep the seeded sources when storage is unavailable. */
+    }
     setReady(true);
   }, []);
 
@@ -50,6 +63,21 @@ export function useLedger() {
       // storage full or blocked: keep working in memory
     }
   }, [transactions, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      window.localStorage.setItem("zbook:income-sources:v1", JSON.stringify(customIncomeSources));
+    } catch {
+      /* Retain sources in memory. */
+    }
+  }, [customIncomeSources, ready]);
+
+  const createIncomeSource = (name: string) => {
+    const next = addIncomeSource(customIncomeSources, name);
+    setCustomIncomeSources(next);
+    return next[next.length - 1] ?? name.trim();
+  };
 
   const add = useCallback((input: TxInput) => {
     setTransactions((prev) => addTransaction(prev, input, newId(), Date.now()));
@@ -72,5 +100,15 @@ export function useLedger() {
   }, []);
   const replaceAll = useCallback((next: Transaction[]) => setTransactions(next), []);
 
-  return { transactions, ready, add, addMany, edit, remove, replaceAll };
+  return {
+    transactions,
+    customIncomeSources,
+    createIncomeSource,
+    ready,
+    add,
+    addMany,
+    edit,
+    remove,
+    replaceAll,
+  };
 }

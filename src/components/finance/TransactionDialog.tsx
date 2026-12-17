@@ -17,6 +17,7 @@ import {
   TX_TYPES,
   TYPE_META,
   getPosting,
+  getAccount,
   type CashAccountId,
   type Channel,
   type ExpenseCategoryId,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/ledger";
 import { todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { IncomeSourceSelect } from "./IncomeSourceSelect";
 import { TYPE_ICON } from "./meta";
 
 interface Props {
@@ -33,6 +35,8 @@ interface Props {
   editing: Transaction | null;
   onOpenChange: (open: boolean) => void;
   onSave: (input: TxInput) => void;
+  sources: string[];
+  onCreateIncomeSource: (name: string) => string;
 }
 
 export function Chip({
@@ -64,7 +68,13 @@ export function Chip({
   );
 }
 
-function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
+function Form({
+  editing,
+  onSave,
+  sources,
+  onCreateIncomeSource,
+}: Pick<Props, "editing" | "onSave" | "sources" | "onCreateIncomeSource">) {
+  const [incomeSource, setIncomeSource] = useState(editing?.incomeSource ?? "Salary");
   const [type, setType] = useState<TxType>(editing?.type ?? "expense");
   const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
   const [account, setAccount] = useState<CashAccountId>(editing?.account ?? "bank");
@@ -76,7 +86,7 @@ function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
 
   const meta = TYPE_META[type];
   const effectiveAccount: CashAccountId = meta.fixedBank ? "bank" : account;
-  const posting = getPosting({ type, account: effectiveAccount, category });
+  const posting = getPosting({ type, account: effectiveAccount, category, incomeSource });
 
   const pickType = (t: TxType) => {
     setType(t);
@@ -114,6 +124,7 @@ function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
       channel,
       account: effectiveAccount,
       category: type === "expense" ? category : null,
+      ...(type === "income" ? { incomeSource } : {}),
       note,
     });
   };
@@ -175,6 +186,15 @@ function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
           </p>
         ) : null}
       </div>
+
+      {type === "income" && (
+        <IncomeSourceSelect
+          value={incomeSource}
+          sources={sources}
+          onChange={setIncomeSource}
+          onCreate={onCreateIncomeSource}
+        />
+      )}
 
       {type === "expense" ? (
         <div>
@@ -251,11 +271,9 @@ function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
       </div>
 
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">Dr</span>{" "}
-        {ACCOUNT_BY_ID[posting.debit].name}
+        <span className="font-semibold text-foreground">Dr</span> {getAccount(posting.debit).name}
         <span className="mx-2">·</span>
-        <span className="font-semibold text-foreground">Cr</span>{" "}
-        {ACCOUNT_BY_ID[posting.credit].name}
+        <span className="font-semibold text-foreground">Cr</span> {getAccount(posting.credit).name}
       </p>
 
       <Button type="submit" size="lg" className="h-12 w-full text-base">
@@ -265,7 +283,14 @@ function Form({ editing, onSave }: Pick<Props, "editing" | "onSave">) {
   );
 }
 
-export function TransactionDialog({ open, editing, onOpenChange, onSave }: Props) {
+export function TransactionDialog({
+  open,
+  editing,
+  onOpenChange,
+  onSave,
+  sources,
+  onCreateIncomeSource,
+}: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
@@ -279,7 +304,15 @@ export function TransactionDialog({ open, editing, onOpenChange, onSave }: Props
               : "Every entry posts one debit and one credit."}
           </DialogDescription>
         </DialogHeader>
-        {open ? <Form key={editing?.id ?? "new"} editing={editing} onSave={onSave} /> : null}
+        {open ? (
+          <Form
+            key={editing?.id ?? "new"}
+            editing={editing}
+            onSave={onSave}
+            sources={sources}
+            onCreateIncomeSource={onCreateIncomeSource}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

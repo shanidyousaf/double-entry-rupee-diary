@@ -15,6 +15,7 @@ import {
   EXPENSE_CATEGORIES,
   TYPE_META,
   getPosting,
+  getAccount,
   type Channel,
   type ExpenseCategoryId,
   type TxInput,
@@ -392,7 +393,7 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
           </div>
         ) : (
           <p className="rounded-lg border bg-card px-3 py-2 text-sm font-medium">
-            {ACCOUNT_BY_ID[posting.debit].name}
+            {getAccount(posting.debit).name}
           </p>
         )}
       </div>
@@ -409,11 +410,9 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
       </div>
 
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">Dr</span>{" "}
-        {ACCOUNT_BY_ID[posting.debit].name}
+        <span className="font-semibold text-foreground">Dr</span> {getAccount(posting.debit).name}
         <span className="mx-2">·</span>
-        <span className="font-semibold text-foreground">Cr</span>{" "}
-        {ACCOUNT_BY_ID[posting.credit].name}
+        <span className="font-semibold text-foreground">Cr</span> {getAccount(posting.credit).name}
       </p>
 
       {error ? (

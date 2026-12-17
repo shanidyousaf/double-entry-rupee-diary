@@ -14,6 +14,7 @@ import {
   EXPENSE_CATEGORIES,
   TX_TYPES,
   TYPE_META,
+  getAccount,
   type Channel,
   type ExpenseCategoryId,
   type Transaction,
@@ -29,6 +30,7 @@ import {
   type ColumnMapping,
   type CsvOverride,
 } from "@/lib/csv";
+import { IncomeSourceSelect } from "./IncomeSourceSelect";
 import { formatINR } from "@/lib/format";
 
 const selectClass =
@@ -45,10 +47,14 @@ export function CsvImport({
   transactions,
   onImport,
   compact = false,
+  sources,
+  onCreateIncomeSource,
 }: {
   transactions: Transaction[];
   onImport: (inputs: TxInput[]) => void;
   compact?: boolean;
+  sources: string[];
+  onCreateIncomeSource: (name: string) => string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
@@ -313,26 +319,37 @@ export function CsvImport({
                       </select>
                     </td>
                     <td className="w-44 p-3 align-top">
-                      <select
-                        aria-label="Category / Account"
-                        className={selectClass}
-                        value={d.category ?? d.account}
-                        onChange={(e) =>
-                          patch(d.index, { category: e.target.value as ExpenseCategoryId })
-                        }
-                      >
-                        {d.type === "expense" ? (
-                          EXPENSE_CATEGORIES.map((c) => (
-                            <option key={c} value={c}>
-                              {ACCOUNT_BY_ID[c].name}
-                            </option>
-                          ))
-                        ) : (
-                          <option value={d.account}>{ACCOUNT_BY_ID[d.account].name}</option>
-                        )}
-                      </select>
+                      {d.type === "income" ? (
+                        <IncomeSourceSelect
+                          sources={sources}
+                          value={d.input.incomeSource ?? "Salary"}
+                          onChange={(incomeSource) => patch(d.index, { incomeSource })}
+                          onCreate={onCreateIncomeSource}
+                        />
+                      ) : (
+                        <select
+                          aria-label="Category / Account"
+                          className={selectClass}
+                          value={d.category ?? d.account}
+                          onChange={(e) =>
+                            patch(d.index, { category: e.target.value as ExpenseCategoryId })
+                          }
+                        >
+                          {d.type === "expense" ? (
+                            EXPENSE_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {ACCOUNT_BY_ID[c].name}
+                              </option>
+                            ))
+                          ) : (
+                            <option value={d.account}>{getAccount(d.account).name}</option>
+                          )}
+                        </select>
+                      )}
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {d.type !== "expense" && "Account follows selected type"}
+                        {d.type !== "expense" &&
+                          d.type !== "income" &&
+                          "Account follows selected type"}
                       </p>
                     </td>
                     <td className="w-32 p-3 align-top">

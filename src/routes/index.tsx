@@ -18,7 +18,7 @@ import { SettingsView } from "@/components/finance/SettingsView";
 import { TransactionDialog } from "@/components/finance/TransactionDialog";
 import { ScanPayDialog } from "@/components/finance/ScanPayDialog";
 import { useLedger } from "@/hooks/use-ledger";
-import type { Transaction, TxInput } from "@/lib/ledger";
+import { incomeSources, type Transaction, type TxInput } from "@/lib/ledger";
 import { formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -84,6 +84,7 @@ function Index() {
   const { tab = "dashboard" } = Route.useSearch();
   const ledger = useLedger();
   const navigate = Route.useNavigate();
+  const sources = incomeSources(ledger.customIncomeSources, ledger.transactions);
   const [scanOpen, setScanOpen] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; editing: Transaction | null }>({
     open: false,
@@ -140,6 +141,8 @@ function Index() {
           </div>
         ) : tab === "ledger" ? (
           <LedgerView
+            sources={sources}
+            onCreateIncomeSource={ledger.createIncomeSource}
             transactions={ledger.transactions}
             onImport={(inputs) => {
               ledger.addMany(inputs);
@@ -152,9 +155,11 @@ function Index() {
             }}
           />
         ) : tab === "reports" ? (
-          <ReportsView transactions={ledger.transactions} />
+          <ReportsView transactions={ledger.transactions} sources={sources} />
         ) : tab === "tools" ? (
           <SettingsView
+            sources={sources}
+            onCreateIncomeSource={ledger.createIncomeSource}
             transactions={ledger.transactions}
             onImport={(inputs) => {
               ledger.addMany(inputs);
@@ -181,6 +186,8 @@ function Index() {
       </nav>
 
       <TransactionDialog
+        sources={sources}
+        onCreateIncomeSource={ledger.createIncomeSource}
         open={dialog.open}
         editing={dialog.editing}
         onOpenChange={(open) => setDialog((d) => ({ open, editing: open ? d.editing : null }))}

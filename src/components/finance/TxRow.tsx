@@ -1,5 +1,5 @@
 import { Pencil, Trash2 } from "lucide-react";
-import { ACCOUNT_BY_ID, TYPE_META, getPosting, type Transaction } from "@/lib/ledger";
+import { ACCOUNT_BY_ID, TYPE_META, getPosting, getAccount, type Transaction } from "@/lib/ledger";
 import { formatDay, formatINR } from "@/lib/format";
 import { TYPE_ICON } from "./meta";
 
@@ -14,7 +14,12 @@ export function TxRow({ tx, showDate, onEdit, onDelete }: Props) {
   const meta = TYPE_META[tx.type];
   const Icon = TYPE_ICON[tx.type];
   const posting = getPosting(tx);
-  const title = tx.type === "expense" && tx.category ? ACCOUNT_BY_ID[tx.category].name : meta.label;
+  const title =
+    tx.type === "income"
+      ? (tx.incomeSource ?? "Salary")
+      : tx.type === "expense" && tx.category
+        ? ACCOUNT_BY_ID[tx.category].name
+        : meta.label;
   const sign = meta.direction === "in" ? "+" : meta.direction === "out" ? "−" : "";
   const amountClass =
     meta.direction === "in"
@@ -40,8 +45,8 @@ export function TxRow({ tx, showDate, onEdit, onDelete }: Props) {
         </p>
         <p className="truncate text-xs text-muted-foreground">
           {showDate ? `${formatDay(tx.date)} · ` : ""}
-          {tx.note ? `${tx.note} · ` : ""}Dr {ACCOUNT_BY_ID[posting.debit].name} / Cr{" "}
-          {ACCOUNT_BY_ID[posting.credit].name}
+          {tx.note ? `${tx.note} · ` : ""}Dr {getAccount(posting.debit).name} / Cr{" "}
+          {getAccount(posting.credit).name}
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end sm:flex-row sm:items-center sm:gap-1">

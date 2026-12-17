@@ -19,8 +19,21 @@ export type TxType = (typeof TX_TYPES)[number];
 export type AccountKind = "asset" | "liability" | "income" | "expense";
 export type CashAccountId = "bank" | "cash";
 export type ExpenseCategoryId = "food" | "fuel" | "groceries" | "bills" | "misc";
+export const INCOME_SOURCES = [
+  "Salary",
+  "Wages",
+  "Business Profit",
+  "Freelance / Consulting",
+  "Other Income",
+] as const;
+export type IncomeAccountId = "income" | `income:${string}`;
 export type AccountId =
-  CashAccountId | "loan_receivable" | "cc_payable" | "loan_payable" | "income" | ExpenseCategoryId;
+  | CashAccountId
+  | "loan_receivable"
+  | "cc_payable"
+  | "loan_payable"
+  | IncomeAccountId
+  | ExpenseCategoryId;
 
 export interface Account {
   id: AccountId;
@@ -35,7 +48,12 @@ export const ACCOUNTS: readonly Account[] = [
   { id: "loan_receivable", name: "Loan Receivable", kind: "asset", opening: 0 },
   { id: "cc_payable", name: "Credit Card / CRED Payable", kind: "liability", opening: 15000 },
   { id: "loan_payable", name: "Loan Payable", kind: "liability", opening: 0 },
-  { id: "income", name: "Salary / Income", kind: "income", opening: 0 },
+  ...INCOME_SOURCES.map((name): Account => ({
+    id: incomeAccountId(name),
+    name,
+    kind: "income",
+    opening: 0,
+  })),
   { id: "food", name: "Food", kind: "expense", opening: 0 },
   { id: "fuel", name: "Fuel", kind: "expense", opening: 0 },
   { id: "groceries", name: "Groceries", kind: "expense", opening: 0 },
@@ -47,6 +65,50 @@ export const ACCOUNT_BY_ID = Object.fromEntries(ACCOUNTS.map((a) => [a.id, a])) 
   AccountId,
   Account
 >;
+
+/** Keep the legacy income ID for Salary so old entries retain their meaning. */
+export function incomeAccountId(source: string): IncomeAccountId {
+  return source === "Salary" ? "income" : `income:${source}`;
+}
+
+export function getAccount(id: AccountId): Account {
+  if (id.startsWith("income:")) return { id, name: id.slice(7), kind: "income", opening: 0 };
+  const account = ACCOUNT_BY_ID[id];
+  if (!account) throw new Error("Unknown account");
+  return account;
+}
+
+export function incomeSources(
+  custom: readonly string[] = [],
+  transactions: readonly Transaction[] = [],
+): string[] {
+  return [
+    ...new Set([
+      ...INCOME_SOURCES,
+      ...custom,
+      ...transactions.filter((t) => t.type === "income").map((t) => t.incomeSource ?? "Salary"),
+    ]),
+  ];
+}
+
+export function addIncomeSource(sources: readonly string[], raw: string): string[] {
+  const name = raw.trim().replace(/\s+/g, " ");
+  if (!name || name.length > 80)
+    throw new Error("Enter an income source name between 1 and 80 characters.");
+  if ([...INCOME_SOURCES, ...sources].some((s) => s.toLowerCase() === name.toLowerCase()))
+    throw new Error("That income source already exists.");
+  return [...sources, name];
+}
+
+export function chartOfAccounts(
+  custom: readonly string[] = [],
+  transactions: readonly Transaction[] = [],
+): Account[] {
+  return [
+    ...ACCOUNTS.filter((a) => a.kind !== "income"),
+    ...incomeSources(custom, transactions).map((name) => getAccount(incomeAccountId(name))),
+  ];
+}
 
 export const EXPENSE_CATEGORIES: readonly ExpenseCategoryId[] = [
   "food",
@@ -85,6 +147,8 @@ export interface Transaction {
   account: CashAccountId;
   /** Only set for expenses. */
   category: ExpenseCategoryId | null;
+  /** Missing on legacy entries; defaults to Salary. Only used for Income. */
+  incomeSource?: string;
   note: string;
   createdAt: number;
 }
@@ -97,10 +161,12 @@ export interface Posting {
 }
 
 /** The one debit and one credit each transaction type produces. */
-export function getPosting(tx: Pick<Transaction, "type" | "account" | "category">): Posting {
+export function getPosting(
+  tx: Pick<Transaction, "type" | "account" | "category" | "incomeSource">,
+): Posting {
   switch (tx.type) {
     case "income":
-      return { debit: tx.account, credit: "income" };
+      return { debit: tx.account, credit: incomeAccountId(tx.incomeSource ?? "Salary") };
     case "expense":
       return { debit: tx.category ?? "misc", credit: tx.account };
     case "loan_given":
@@ -134,6 +200,7 @@ export function normalizeInput(input: TxInput): TxInput {
     channel: input.channel,
     account: meta.fixedBank ? "bank" : input.account,
     category: input.type === "expense" ? (input.category ?? "misc") : null,
+    ...(input.type === "income" ? { incomeSource: input.incomeSource?.trim() || "Salary" } : {}),
     note: input.note.trim(),
   };
 }
@@ -175,18 +242,20 @@ function balancesInPaise(
   for (const tx of txs) {
     const { debit, credit } = getPosting(tx);
     const amt = toPaise(tx.amount);
-    out[debit] += isDebitNormal(ACCOUNT_BY_ID[debit].kind) ? amt : -amt;
-    out[credit] += isDebitNormal(ACCOUNT_BY_ID[credit].kind) ? -amt : amt;
+    out[debit] = (out[debit] ?? 0) + (isDebitNormal(getAccount(debit).kind) ? amt : -amt);
+    out[credit] = (out[credit] ?? 0) + (isDebitNormal(getAccount(credit).kind) ? -amt : amt);
   }
   return out;
 }
 
 const sumKind = (b: Record<AccountId, number>, kind: AccountKind) =>
-  ACCOUNTS.filter((a) => a.kind === kind).reduce((s, a) => s + b[a.id], 0);
+  (Object.keys(b) as AccountId[])
+    .filter((id) => getAccount(id).kind === kind)
+    .reduce((s, id) => s + (b[id] ?? 0), 0);
 
 const mapToRupees = (b: Record<AccountId, number>) => {
   const out = {} as Record<AccountId, number>;
-  for (const a of ACCOUNTS) out[a.id] = toRupees(b[a.id]);
+  for (const id of Object.keys(b) as AccountId[]) out[id] = toRupees(b[id] ?? 0);
   return out;
 };
 

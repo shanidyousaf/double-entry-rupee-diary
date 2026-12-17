@@ -6,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ACCOUNTS, profitAndLoss, summarize, type Transaction } from "@/lib/ledger";
+import { chartOfAccounts, profitAndLoss, summarize, type Transaction } from "@/lib/ledger";
 import { formatINR, formatMonth, todayISO } from "@/lib/format";
 import { BalanceBadge } from "./meta";
 
@@ -41,7 +41,13 @@ const Heading = ({ children }: { children: React.ReactNode }) => (
   <p className="mt-4 text-xs uppercase tracking-wider text-muted-foreground">{children}</p>
 );
 
-export function ReportsView({ transactions }: { transactions: Transaction[] }) {
+export function ReportsView({
+  transactions,
+  sources,
+}: {
+  transactions: Transaction[];
+  sources: string[];
+}) {
   const [period, setPeriod] = useState("all");
   const months = useMemo(() => {
     const set = new Set(transactions.map((t) => t.date.slice(0, 7)));
@@ -51,7 +57,8 @@ export function ReportsView({ transactions }: { transactions: Transaction[] }) {
 
   const pl = profitAndLoss(transactions, period === "all" ? null : period);
   const s = summarize(transactions);
-  const of = (kind: string) => ACCOUNTS.filter((a) => a.kind === kind);
+  const of = (kind: string) =>
+    chartOfAccounts(sources, transactions).filter((a) => a.kind === kind);
 
   return (
     <div className="space-y-4">
@@ -77,13 +84,13 @@ export function ReportsView({ transactions }: { transactions: Transaction[] }) {
 
           <Heading>Income</Heading>
           {of("income").map((a) => (
-            <Line key={a.id} label={a.name} value={pl.byAccount[a.id]} />
+            <Line key={a.id} label={a.name} value={pl.byAccount[a.id] ?? 0} />
           ))}
           <Line label="Total income" value={pl.income} bold testId="pl-income" />
 
           <Heading>Expenses</Heading>
           {of("expense").map((a) => (
-            <Line key={a.id} label={a.name} value={pl.byAccount[a.id]} />
+            <Line key={a.id} label={a.name} value={pl.byAccount[a.id] ?? 0} />
           ))}
           <Line label="Total expense" value={pl.expense} bold testId="pl-expense" />
 
@@ -108,14 +115,14 @@ export function ReportsView({ transactions }: { transactions: Transaction[] }) {
             <div>
               <Heading>Assets</Heading>
               {of("asset").map((a) => (
-                <Line key={a.id} label={a.name} value={s.balances[a.id]} />
+                <Line key={a.id} label={a.name} value={s.balances[a.id] ?? 0} />
               ))}
               <Line label="Total assets" value={s.totalAssets} bold testId="bs-assets" />
             </div>
             <div>
               <Heading>Liabilities</Heading>
               {of("liability").map((a) => (
-                <Line key={a.id} label={a.name} value={s.balances[a.id]} />
+                <Line key={a.id} label={a.name} value={s.balances[a.id] ?? 0} />
               ))}
               <Line
                 label="Total liabilities"

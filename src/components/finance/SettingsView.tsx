@@ -1,4 +1,6 @@
-import { ACCOUNTS, type Transaction, type TxInput } from "@/lib/ledger";
+import { chartOfAccounts, type Transaction, type TxInput } from "@/lib/ledger";
+import { useState } from "react";
+import { IncomeSourceSelect } from "./IncomeSourceSelect";
 import { formatINR } from "@/lib/format";
 import { CsvImport } from "./CsvImport";
 import { SelfTestButton } from "./SelfTestButton";
@@ -7,9 +9,18 @@ interface Props {
   transactions: Transaction[];
   onImport: (inputs: TxInput[]) => void;
   onLoadSelfTest: (t: Transaction[]) => void;
+  sources: string[];
+  onCreateIncomeSource: (name: string) => string;
 }
 
-export function SettingsView({ transactions, onImport, onLoadSelfTest }: Props) {
+export function SettingsView({
+  transactions,
+  onImport,
+  onLoadSelfTest,
+  sources,
+  onCreateIncomeSource,
+}: Props) {
+  const [source, setSource] = useState("Salary");
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Tools</h1>
@@ -19,7 +30,12 @@ export function SettingsView({ transactions, onImport, onLoadSelfTest }: Props) 
         <p className="mb-4 mt-1 text-sm text-muted-foreground">
           Upload a bank statement, match its columns and choose how each row is posted.
         </p>
-        <CsvImport transactions={transactions} onImport={onImport} />
+        <CsvImport
+          transactions={transactions}
+          onImport={onImport}
+          sources={sources}
+          onCreateIncomeSource={onCreateIncomeSource}
+        />
       </section>
 
       <section className="rounded-xl border bg-card p-5 shadow-card">
@@ -35,8 +51,17 @@ export function SettingsView({ transactions, onImport, onLoadSelfTest }: Props) 
         <p className="mt-1 text-sm text-muted-foreground">
           Opening balances your books start from.
         </p>
+        <div className="mt-4 rounded-lg bg-secondary/50 p-3">
+          <h3 className="mb-2 text-sm font-semibold">Income accounts</h3>
+          <IncomeSourceSelect
+            value={source}
+            sources={sources}
+            onChange={setSource}
+            onCreate={onCreateIncomeSource}
+          />
+        </div>
         <ul className="mt-3 divide-y text-sm">
-          {ACCOUNTS.map((a) => (
+          {chartOfAccounts(sources, transactions).map((a) => (
             <li
               key={a.id}
               className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-2.5"

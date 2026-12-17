@@ -110,7 +110,9 @@ export function Dashboard({ transactions, onLoadSelfTest, onScanPay }: Props) {
                 {ACCOUNTS.filter((a) => a.kind === kind).map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                     <span className="min-w-0 truncate">{a.name}</span>
-                    <span className="num shrink-0 font-medium">{formatINR(s.balances[a.id])}</span>
+                    <span className="num shrink-0 font-medium">
+                      {formatINR(s.balances[a.id] ?? 0)}
+                    </span>
                   </li>
                 ))}
               </ul>
