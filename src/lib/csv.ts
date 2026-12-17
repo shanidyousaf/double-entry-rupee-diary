@@ -1,7 +1,18 @@
-import type { Channel, ExpenseCategoryId, TxType } from "./ledger";
+import {
+  getPosting,
+  TYPE_META,
+  type Channel,
+  type ExpenseCategoryId,
+  type TxType,
+  type TxInput,
+  type Transaction,
+} from "./ledger";
 
 /** Minimal CSV parser: handles quoted fields, escaped quotes and CRLF. */
 export function parseCsv(text: string): string[][] {
+  text = text.replace(/^\uFEFF/, "");
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const delimiter = firstLine.includes(";") && !firstLine.includes(",") ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -16,7 +27,7 @@ export function parseCsv(text: string): string[][] {
         } else quoted = false;
       } else field += ch;
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
+    else if (ch === delimiter) {
       row.push(field);
       field = "";
     } else if (ch === "\n" || ch === "\r") {
@@ -27,6 +38,8 @@ export function parseCsv(text: string): string[][] {
       row = [];
     } else field += ch;
   }
+  if (quoted)
+    throw new Error("The CSV contains an unclosed quoted field. Check the file and try again.");
   if (field !== "" || row.length > 0) {
     row.push(field);
     rows.push(row);
@@ -36,10 +49,10 @@ export function parseCsv(text: string): string[][] {
 
 export function parseAmount(raw: string | undefined): number {
   if (!raw) return 0;
-  const negative = /^\(.*\)$/.test(raw.trim()) || raw.includes("-");
-  const n = Number(raw.replace(/[^0-9.]/g, ""));
-  if (!Number.isFinite(n)) return 0;
-  return negative ? -n : n;
+  const value = raw.trim().replace(/[₹,\s]/g, "");
+  if (!/^(?:[+-]?\d+(?:\.\d{1,2})?|\(\d+(?:\.\d{1,2})?\))$/.test(value)) return Number.NaN;
+  const n = Number(value.replace(/[()]/g, ""));
+  return value.startsWith("(") ? -n : n;
 }
 
 const MONTH_NAMES = [
@@ -79,6 +92,9 @@ export function parseDate(raw: string | undefined): string | null {
   } else return null;
   if (y < 100) y += 2000;
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d)
+    return null;
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
@@ -117,9 +133,19 @@ export function guessRow(description: string, inflow: boolean): Guess {
       ? "PhonePe"
       : /\bcred\b/.test(d)
         ? "CRED"
-        : "Bank";
-  if (inflow) return { type: "income", category: null, channel };
-  if (/atm|cash w/.test(d)) return { type: "cash_withdrawal", category: null, channel: "Bank" };
+        : /atm|\bcash\b/.test(d)
+          ? "Cash"
+          : "Bank";
+  if (inflow) {
+    if (/loan.*(repaid|repay|return|recover)|(?:repaid|returned).*loan/.test(d))
+      return { type: "loan_received", category: null, channel };
+    if (/loan|borrow/.test(d)) return { type: "loan_taken", category: null, channel };
+    return { type: "income", category: null, channel };
+  }
+  if (/loan.*(repay|repaid|emi)|emi|repay.*loan/.test(d))
+    return { type: "loan_repayment", category: null, channel };
+  if (/loan|lend|lent/.test(d)) return { type: "loan_given", category: null, channel };
+  if (/atm|cash w/.test(d)) return { type: "cash_withdrawal", category: null, channel: "Cash" };
   if (/\bcred\b|credit card|card bill/.test(d))
     return { type: "cc_settlement", category: null, channel: "CRED" };
   const category: ExpenseCategoryId = /swiggy|zomato|restaurant|cafe|food|hotel/.test(d)
@@ -138,8 +164,112 @@ export const SAMPLE_CSV = `Date,Narration,Debit,Credit
 01/12/2026,SALARY CREDIT ACME PVT LTD,,60000
 03/12/2026,UPI-GPAY-SWIGGY ORDER,450,
 05/12/2026,UPI-PHONEPE-HPCL PETROL PUMP,1500,
-07/12/2026,ATM CASH WDL ANDHERI,3000,
+07/12/2026,UPI-GPAY-LOAN GIVEN TO FRIEND,10000,
+08/12/2026,LOAN REPAID BY FRIEND,,4000
+09/12/2026,ATM CASH WDL ANDHERI,3000,
 09/12/2026,UPI-GPAY-BIGBASKET,2200,
 12/12/2026,CRED CREDIT CARD BILL PAYMENT,8000,
 14/12/2026,AIRTEL BROADBAND BILL,999,
 `;
+
+export interface CsvOverride {
+  skip?: boolean;
+  force?: boolean;
+  type?: TxType;
+  category?: ExpenseCategoryId;
+  channel?: Channel;
+  amount?: string;
+}
+
+export function mappingError(mapping: ColumnMapping): string {
+  if (mapping.date < 0 || mapping.description < 0)
+    return "Map a Date and Description column first.";
+  const indices =
+    mapping.amount >= 0
+      ? [mapping.date, mapping.description, mapping.amount]
+      : [mapping.date, mapping.description, mapping.debit, mapping.credit].filter((i) => i >= 0);
+  if (mapping.amount < 0 && mapping.debit < 0 && mapping.credit < 0)
+    return "Map a signed Amount column or Debit / Credit columns.";
+  if (new Set(indices).size !== indices.length)
+    return "Use a different column for each mapped field.";
+  return "";
+}
+
+export function duplicateKey(date: string, amount: number, description: string): string {
+  return JSON.stringify([
+    date,
+    Math.round(amount * 100),
+    description.trim().replace(/\s+/g, " ").toLowerCase(),
+  ]);
+}
+
+export function reviewCsv(
+  rows: readonly string[][],
+  mapping: ColumnMapping,
+  overrides: Record<number, CsvOverride>,
+  existing: readonly Transaction[],
+) {
+  const seen = new Set(existing.map((t) => duplicateKey(t.date, t.amount, t.note)));
+  return rows.map((r, index) => {
+    const date = parseDate(r[mapping.date]);
+    const description = r[mapping.description] ?? "";
+    const debit = Math.abs(parseAmount(r[mapping.debit]));
+    const credit = Math.abs(parseAmount(r[mapping.credit]));
+    const signed =
+      mapping.amount >= 0 ? parseAmount(r[mapping.amount]) : credit > 0 ? credit : -debit;
+    const inflow = signed > 0;
+    const guess = guessRow(description, inflow);
+    const override = overrides[index] ?? {};
+    const type = override.type ?? guess.type;
+    const amount = override.amount !== undefined ? parseAmount(override.amount) : Math.abs(signed);
+    const category = type === "expense" ? (override.category ?? guess.category ?? "misc") : null;
+    let error = mappingError(mapping);
+    if (!error && !date) error = "Invalid date — correct the file or mapping.";
+    if (!error && !description.trim()) error = "Missing description.";
+    if (
+      !error &&
+      mapping.amount < 0 &&
+      (Number.isNaN(debit) || Number.isNaN(credit) || (debit > 0 && credit > 0))
+    )
+      error = "Use either a valid debit or credit, not both.";
+    if (!error && (!Number.isFinite(amount) || amount < 0.01))
+      error = "Enter a positive amount with up to two decimal places.";
+    if (!error && (!Number.isFinite(signed) || signed === 0))
+      error = "Missing or invalid statement amount.";
+    if (!error && (TYPE_META[type].direction === "in") !== inflow)
+      error = "Type does not match the statement’s money-in / money-out direction.";
+    const key = duplicateKey(date ?? "", amount, description);
+    const duplicate = !error && seen.has(key);
+    const selected = !error && !override.skip && (!duplicate || !!override.force);
+    if (selected) seen.add(key);
+    const input: TxInput = {
+      date: date ?? "",
+      note: description,
+      amount,
+      type,
+      category,
+      channel: override.channel ?? guess.channel,
+      account: "bank",
+    };
+    const posting = getPosting(input);
+    const account =
+      type === "income" || type === "loan_received" || type === "loan_taken"
+        ? posting.credit
+        : posting.debit;
+    return {
+      index,
+      date,
+      description,
+      inflow,
+      amount,
+      type,
+      category,
+      channel: input.channel,
+      account,
+      error,
+      duplicate,
+      selected,
+      input,
+    };
+  });
+}

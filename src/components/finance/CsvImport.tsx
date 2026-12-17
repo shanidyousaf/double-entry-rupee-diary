@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Upload } from "lucide-react";
+import { Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,40 +16,42 @@ import {
   TYPE_META,
   type Channel,
   type ExpenseCategoryId,
+  type Transaction,
   type TxInput,
   type TxType,
 } from "@/lib/ledger";
 import {
   SAMPLE_CSV,
   guessMapping,
-  guessRow,
-  parseAmount,
   parseCsv,
-  parseDate,
+  reviewCsv,
+  mappingError,
   type ColumnMapping,
+  type CsvOverride,
 } from "@/lib/csv";
 import { formatINR } from "@/lib/format";
 
-interface Override {
-  skip?: boolean;
-  type?: TxType;
-  category?: ExpenseCategoryId;
-  channel?: Channel;
-}
-
 const selectClass =
   "h-9 w-full min-w-0 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring";
-
 const FIELDS: { key: keyof ColumnMapping; label: string }[] = [
-  { key: "date", label: "Date" },
-  { key: "description", label: "Description" },
-  { key: "debit", label: "Money out (debit)" },
-  { key: "credit", label: "Money in (credit)" },
-  { key: "amount", label: "Single amount (+/−)" },
+  { key: "date", label: "Date column" },
+  { key: "description", label: "Description column" },
+  { key: "debit", label: "Debit (Money Out)" },
+  { key: "credit", label: "Credit (Money In)" },
+  { key: "amount", label: "Signed Amount column" },
 ];
 
-export function CsvImport({ onImport }: { onImport: (inputs: TxInput[]) => void }) {
+export function CsvImport({
+  transactions,
+  onImport,
+  compact = false,
+}: {
+  transactions: Transaction[];
+  onImport: (inputs: TxInput[]) => void;
+  compact?: boolean;
+}) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
   const [rows, setRows] = useState<string[][] | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({
     date: -1,
@@ -58,75 +60,52 @@ export function CsvImport({ onImport }: { onImport: (inputs: TxInput[]) => void 
     debit: -1,
     credit: -1,
   });
-  const [overrides, setOverrides] = useState<Record<number, Override>>({});
+  const [overrides, setOverrides] = useState<Record<number, CsvOverride>>({});
   const [error, setError] = useState("");
-
+  const [filename, setFilename] = useState("");
+  const [summary, setSummary] = useState<{ count: number; skipped: number; total: number } | null>(
+    null,
+  );
   const headers = rows?.[0] ?? [];
-
-  const open = (text: string) => {
-    const parsed = parseCsv(text);
-    const first = parsed[0];
-    if (!first || parsed.length < 2) {
-      setError("That file has no rows to import.");
-      return;
+  const open = (text: string, name: string) => {
+    try {
+      const parsed = parseCsv(text);
+      const first = parsed[0];
+      if (!first || parsed.length < 2) throw new Error("That file has no rows to import.");
+      setError("");
+      setSummary(null);
+      setFilename(name);
+      setRows(parsed);
+      setMapping(guessMapping(first));
+      setOverrides({});
+      submitting.current = false;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to read that CSV.");
     }
-    setError("");
-    setRows(parsed);
-    setMapping(guessMapping(first));
-    setOverrides({});
   };
-
-  const drafts = useMemo(() => {
-    if (!rows) return [];
-    return rows.slice(1).flatMap((r, i) => {
-      const date = parseDate(r[mapping.date]);
-      const description = r[mapping.description] ?? "";
-      let signed = 0;
-      const debit = Math.abs(parseAmount(r[mapping.debit]));
-      const credit = Math.abs(parseAmount(r[mapping.credit]));
-      if (debit > 0) signed = -debit;
-      else if (credit > 0) signed = credit;
-      else signed = parseAmount(r[mapping.amount]);
-      if (!date || signed === 0) return [];
-      const inflow = signed > 0;
-      const guess = guessRow(description, inflow);
-      const o = overrides[i] ?? {};
-      const type = o.type ?? guess.type;
-      return [
-        {
-          index: i,
-          date,
-          description,
-          amount: Math.abs(signed),
-          inflow,
-          skip: o.skip ?? false,
-          type,
-          category: type === "expense" ? (o.category ?? guess.category ?? "misc") : null,
-          channel: o.channel ?? guess.channel,
-        },
-      ];
-    });
-  }, [rows, mapping, overrides]);
-
-  const patch = (i: number, o: Override) =>
-    setOverrides((prev) => ({ ...prev, [i]: { ...prev[i], ...o } }));
-  const selected = drafts.filter((d) => !d.skip);
-
+  const drafts = useMemo(
+    () => reviewCsv(rows?.slice(1) ?? [], mapping, overrides, transactions),
+    [rows, mapping, overrides, transactions],
+  );
+  const patch = (index: number, value: CsvOverride) =>
+    setOverrides((prev) => ({ ...prev, [index]: { ...prev[index], ...value } }));
+  const selected = drafts.filter((d) => d.selected);
   const confirm = () => {
-    onImport(
-      selected.map((d) => ({
-        type: d.type,
-        amount: d.amount,
-        date: d.date,
-        channel: d.channel,
-        account: "bank" as const,
-        category: d.category,
-        note: d.description,
-      })),
-    );
-    setRows(null);
+    if (submitting.current || !selected.length) return;
+    submitting.current = true;
+    try {
+      onImport(selected.map((d) => d.input));
+      setSummary({
+        count: selected.length,
+        skipped: drafts.length - selected.length,
+        total: selected.reduce((sum, d) => sum + d.amount, 0),
+      });
+      setRows(null);
+    } catch {
+      submitting.current = false;
+      setError("Nothing was imported. Check your rows and try again.");
+    }
   };
-
   return (
     <>
       <input
@@ -138,148 +117,256 @@ export function CsvImport({ onImport }: { onImport: (inputs: TxInput[]) => void 
         onChange={async (e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) open(await file.text());
+          if (!file) return;
+          if (!/\.csv$/i.test(file.name)) {
+            setError("Please choose a .csv bank statement file.");
+            return;
+          }
+          try {
+            open(await file.text(), file.name);
+          } catch {
+            setError("Unable to read that file. Try uploading it again.");
+          }
         }}
       />
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => fileRef.current?.click()}>
+        <Button variant={compact ? "outline" : "default"} onClick={() => fileRef.current?.click()}>
           <Upload className="size-4" />
-          Upload bank statement CSV
+          {compact ? "CSV Import" : "Upload bank statement CSV"}
         </Button>
-        <Button variant="outline" onClick={() => open(SAMPLE_CSV)}>
-          Try a sample statement
-        </Button>
+        {!compact && (
+          <Button variant="outline" onClick={() => open(SAMPLE_CSV, "Sample bank statement.csv")}>
+            Load Sample Bank CSV
+          </Button>
+        )}
       </div>
-      {error ? (
+      {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}
         </p>
-      ) : null}
-
+      )}
+      {summary && (
+        <div role="status" className="mt-3 rounded-lg border bg-secondary p-3 text-sm">
+          <CheckCircle2 className="mr-2 inline size-4 text-success" />
+          Imported {summary.count} entries · {formatINR(summary.total)} total movement ·{" "}
+          {summary.skipped} skipped. Your ledger and reports are updated.
+        </div>
+      )}
       <Dialog open={rows !== null} onOpenChange={(o) => !o && setRows(null)}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle className="font-display text-xl">Map statement rows</DialogTitle>
+            <DialogTitle className="font-display text-xl">Review bank statement</DialogTitle>
             <DialogDescription>
-              Match the columns, then check how each row will be posted. All rows are treated as
-              Bank Account movements.
+              {filename} · Match columns, review suggestions, then post only approved rows. Nothing
+              is saved until you import.
             </DialogDescription>
           </DialogHeader>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {FIELDS.map((f) => (
-              <label key={f.key} className="text-xs text-muted-foreground">
-                {f.label}
-                <select
-                  className={`${selectClass} mt-1 text-foreground`}
-                  value={mapping[f.key]}
-                  onChange={(e) => setMapping((m) => ({ ...m, [f.key]: Number(e.target.value) }))}
-                >
-                  <option value={-1}>Not used</option>
-                  {headers.map((h, i) => (
-                    <option key={i} value={i}>
-                      {h || `Column ${i + 1}`}
-                    </option>
-                  ))}
+          <div className="rounded-lg border bg-secondary/50 p-3">
+            <h3 className="mb-3 text-sm font-semibold">1. Column mapping</h3>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {FIELDS.map((f) => (
+                <label key={f.key} className="text-xs text-muted-foreground">
+                  {f.label}
+                  <select
+                    className={`${selectClass} mt-1 text-foreground`}
+                    value={mapping[f.key]}
+                    onChange={(e) => {
+                      setMapping((m) => ({ ...m, [f.key]: Number(e.target.value) }));
+                      setOverrides({});
+                    }}
+                  >
+                    <option value={-1}>Not used</option>
+                    {headers.map((h, i) => (
+                      <option key={i} value={i}>
+                        {h || `Column ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <label className="text-xs text-muted-foreground">
+                Source Bank Asset Account
+                <select className={`${selectClass} mt-1 text-foreground`} defaultValue="bank">
+                  <option value="bank">Bank Account</option>
                 </select>
               </label>
-            ))}
-          </div>
-
-          {drafts.length === 0 ? (
-            <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
-              No rows with a readable date and amount yet. Adjust the column mapping above.
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Use debit / credit columns OR a signed amount (negative = money out, positive = money
+              in). A mapped signed amount takes priority. Bank Account is your existing bank asset.
             </p>
-          ) : (
-            <ul className="divide-y rounded-lg border">
-              {drafts.map((d) => (
-                <li
-                  key={d.index}
-                  data-testid="csv-row"
-                  className={d.skip ? "p-3 opacity-50" : "p-3"}
-                >
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-                    <input
-                      type="checkbox"
-                      aria-label={`Import ${d.description || "row"}`}
-                      checked={!d.skip}
-                      onChange={(e) => patch(d.index, { skip: !e.target.checked })}
-                      className="size-4 accent-primary"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
+          </div>
+          {mappingError(mapping) && (
+            <p role="alert" className="text-sm text-destructive">
+              {mappingError(mapping)}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">2. Review &amp; categorize</h3>
+            <span className="text-xs text-muted-foreground">
+              {selected.length} selected · {drafts.filter((d) => d.duplicate).length} potential
+              duplicates · {drafts.filter((d) => d.error).length} invalid
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Suggestions are editable. Duplicates match date, amount and description, and are skipped
+            unless you choose Force import. Invalid rows stay visible but cannot be posted.
+          </p>
+          <div className="overflow-x-auto rounded-lg border">
+            <table
+              className="w-full min-w-[850px] text-left text-sm"
+              aria-label="Statement review table"
+            >
+              <thead className="bg-muted text-xs text-muted-foreground">
+                <tr>
+                  {[
+                    "Import",
+                    "Date / Description",
+                    "Amount (₹)",
+                    "Type",
+                    "Category / Account",
+                    "Channel",
+                  ].map((h) => (
+                    <th key={h} className="p-3 font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {drafts.map((d) => (
+                  <tr
+                    key={d.index}
+                    data-testid="csv-row"
+                    className={d.selected ? "" : "bg-muted/30"}
+                  >
+                    <td className="p-3 align-top">
+                      <input
+                        type="checkbox"
+                        aria-label={`Import row ${d.index + 1}`}
+                        checked={d.selected}
+                        disabled={!!d.error}
+                        onChange={(e) =>
+                          patch(d.index, {
+                            skip: !e.target.checked,
+                            ...(d.duplicate && e.target.checked ? { force: true } : {}),
+                          })
+                        }
+                        className="size-4 accent-primary"
+                      />
+                    </td>
+                    <td className="max-w-60 p-3 align-top">
+                      <span className="text-xs text-muted-foreground">
+                        {d.date ?? "Invalid date"}
+                      </span>
+                      <p className="mt-1 break-words font-medium">
                         {d.description || "No description"}
                       </p>
-                      <p className="text-xs text-muted-foreground">{d.date}</p>
-                    </div>
-                    <span
-                      className={
-                        d.inflow
-                          ? "num text-sm font-semibold text-success"
-                          : "num text-sm font-semibold"
-                      }
-                    >
-                      {d.inflow ? "+" : "−"}
-                      {formatINR(d.amount)}
-                    </span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2 pl-7 sm:grid-cols-3">
-                    <select
-                      aria-label="Type"
-                      className={selectClass}
-                      value={d.type}
-                      onChange={(e) => patch(d.index, { type: e.target.value as TxType })}
-                    >
-                      {TX_TYPES.filter((t) => (TYPE_META[t].direction === "in") === d.inflow).map(
-                        (t) => (
+                      {d.error && <p className="mt-1 text-xs text-destructive">{d.error}</p>}
+                      {d.duplicate && (
+                        <div className="mt-2 text-xs">
+                          <p className="text-warning-foreground">
+                            <AlertTriangle className="mr-1 inline size-3" />
+                            Potential duplicate
+                          </p>
+                          <label className="mt-1 flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={!!overrides[d.index]?.force}
+                              onChange={(e) =>
+                                patch(d.index, { force: e.target.checked, skip: false })
+                              }
+                            />
+                            Force import row {d.index + 1}
+                          </label>
+                        </div>
+                      )}
+                    </td>
+                    <td className="w-32 p-3 align-top">
+                      <input
+                        aria-label="Amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        className={`${selectClass} num`}
+                        value={
+                          overrides[d.index]?.amount ?? (Number.isFinite(d.amount) ? d.amount : "")
+                        }
+                        onChange={(e) => patch(d.index, { amount: e.target.value })}
+                      />
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {d.inflow ? "Money in" : "Money out"}
+                      </p>
+                    </td>
+                    <td className="w-44 p-3 align-top">
+                      <select
+                        aria-label="Type"
+                        className={selectClass}
+                        value={d.type}
+                        onChange={(e) => patch(d.index, { type: e.target.value as TxType })}
+                      >
+                        {TX_TYPES.map((t) => (
                           <option key={t} value={t}>
                             {TYPE_META[t].label}
                           </option>
-                        ),
-                      )}
-                    </select>
-                    <select
-                      aria-label="Channel"
-                      className={selectClass}
-                      value={d.channel}
-                      onChange={(e) => patch(d.index, { channel: e.target.value as Channel })}
-                    >
-                      {CHANNELS.filter((c) => c !== "Cash").map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                    {d.type === "expense" ? (
+                        ))}
+                      </select>
+                    </td>
+                    <td className="w-44 p-3 align-top">
                       <select
-                        aria-label="Category"
-                        className={`${selectClass} col-span-2 sm:col-span-1`}
-                        value={d.category ?? "misc"}
+                        aria-label="Category / Account"
+                        className={selectClass}
+                        value={d.category ?? d.account}
                         onChange={(e) =>
                           patch(d.index, { category: e.target.value as ExpenseCategoryId })
                         }
                       >
-                        {EXPENSE_CATEGORIES.map((c) => (
+                        {d.type === "expense" ? (
+                          EXPENSE_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {ACCOUNT_BY_ID[c].name}
+                            </option>
+                          ))
+                        ) : (
+                          <option value={d.account}>{ACCOUNT_BY_ID[d.account].name}</option>
+                        )}
+                      </select>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {d.type !== "expense" && "Account follows selected type"}
+                      </p>
+                    </td>
+                    <td className="w-32 p-3 align-top">
+                      <select
+                        aria-label="Channel"
+                        className={selectClass}
+                        value={d.channel}
+                        onChange={(e) => patch(d.index, { channel: e.target.value as Channel })}
+                      >
+                        {CHANNELS.map((c) => (
                           <option key={c} value={c}>
-                            {ACCOUNT_BY_ID[c].name}
+                            {c}
                           </option>
                         ))}
                       </select>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <Button
-            size="lg"
-            disabled={selected.length === 0}
-            onClick={confirm}
-            className="h-12 w-full text-base"
-          >
-            Import {selected.length} {selected.length === 1 ? "transaction" : "transactions"}
-          </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-secondary p-3">
+            <p className="text-sm">
+              {selected.length} approved ·{" "}
+              {formatINR(selected.reduce((sum, d) => sum + d.amount, 0))} total movement
+            </p>
+            <Button disabled={!selected.length} onClick={confirm}>
+              Import Selected to Ledger
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Loans, card settlements and cash withdrawals do not affect P&amp;L. Every approved row
+            uses Zbook’s double-entry rules.
+          </p>
         </DialogContent>
       </Dialog>
     </>

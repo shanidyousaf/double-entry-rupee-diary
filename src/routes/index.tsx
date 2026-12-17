@@ -141,6 +141,10 @@ function Index() {
         ) : tab === "ledger" ? (
           <LedgerView
             transactions={ledger.transactions}
+            onImport={(inputs) => {
+              ledger.addMany(inputs);
+              toast.success(`Imported ${inputs.length} transactions`);
+            }}
             onEdit={(tx) => setDialog({ open: true, editing: tx })}
             onDelete={(id) => {
               ledger.remove(id);

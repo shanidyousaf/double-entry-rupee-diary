@@ -19,7 +19,7 @@ export function SettingsView({ transactions, onImport, onLoadSelfTest }: Props) 
         <p className="mb-4 mt-1 text-sm text-muted-foreground">
           Upload a bank statement, match its columns and choose how each row is posted.
         </p>
-        <CsvImport onImport={onImport} />
+        <CsvImport transactions={transactions} onImport={onImport} />
       </section>
 
       <section className="rounded-xl border bg-card p-5 shadow-card">

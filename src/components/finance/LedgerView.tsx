@@ -25,17 +25,20 @@ import {
   TYPE_META,
   sortNewestFirst,
   type Transaction,
+  type TxInput,
 } from "@/lib/ledger";
 import { formatDay, formatINR } from "@/lib/format";
+import { CsvImport } from "./CsvImport";
 import { TxRow } from "./TxRow";
 
 interface Props {
   transactions: Transaction[];
   onEdit: (tx: Transaction) => void;
   onDelete: (id: string) => void;
+  onImport: (inputs: TxInput[]) => void;
 }
 
-export function LedgerView({ transactions, onEdit, onDelete }: Props) {
+export function LedgerView({ transactions, onEdit, onDelete, onImport }: Props) {
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState("all");
   const [type, setType] = useState("all");
@@ -75,6 +78,8 @@ export function LedgerView({ transactions, onEdit, onDelete }: Props) {
           {groups.count} of {transactions.length} entries
         </span>
       </div>
+
+      <CsvImport transactions={transactions} onImport={onImport} compact />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_12rem]">
         <div className="relative col-span-2 sm:col-span-1">
