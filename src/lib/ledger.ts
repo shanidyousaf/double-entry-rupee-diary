@@ -1,7 +1,7 @@
 // Double-entry engine. Every figure in the app is derived from the transaction
 // list plus the opening balances below; nothing is stored as a running total.
 
-export const CHANNELS = ["GPay", "PhonePe", "CRED", "Bank", "Cash"] as const;
+export const CHANNELS = ["GPay", "PhonePe", "CRED", "Other UPI", "Bank", "Cash"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 export const TX_TYPES = [

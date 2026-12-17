@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ScanLine } from "lucide-react";
 import {
   ACCOUNTS,
   CHANNELS,
@@ -17,6 +17,7 @@ import { SelfTestButton } from "./SelfTestButton";
 interface Props {
   transactions: Transaction[];
   onLoadSelfTest: (t: Transaction[]) => void;
+  onScanPay: () => void;
 }
 
 function Stat({
@@ -49,7 +50,7 @@ function Stat({
   );
 }
 
-export function Dashboard({ transactions, onLoadSelfTest }: Props) {
+export function Dashboard({ transactions, onLoadSelfTest, onScanPay }: Props) {
   const s = summarize(transactions);
   const month = todayISO().slice(0, 7);
   const monthly = profitAndLoss(transactions, month);
@@ -74,6 +75,14 @@ export function Dashboard({ transactions, onLoadSelfTest }: Props) {
           <span className="num">{formatINR(s.openingNetWorth)}</span> opening +{" "}
           <span className="num">{formatINR(s.netPL)}</span> P&amp;L
         </p>
+        <button
+          type="button"
+          onClick={onScanPay}
+          className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-warning px-6 text-base font-semibold text-ink transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning sm:w-auto"
+        >
+          <ScanLine className="size-5" />
+          Scan &amp; Pay
+        </button>
       </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">

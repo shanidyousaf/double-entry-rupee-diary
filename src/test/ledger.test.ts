@@ -103,7 +103,7 @@ describe("double-entry ledger", () => {
         { type: "cash_withdrawal", amount: 700, channel: "Bank" },
       ]),
     );
-    expect(out).toEqual({ GPay: 1500, PhonePe: 0, CRED: 0, Bank: 0, Cash: 0 });
+    expect(out).toEqual({ GPay: 1500, PhonePe: 0, CRED: 0, "Other UPI": 0, Bank: 0, Cash: 0 });
   });
 
   it("monthly P&L only includes that month", () => {

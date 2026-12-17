@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   PieChart,
   Plus,
+  ScanLine,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -15,8 +16,10 @@ import { LedgerView } from "@/components/finance/LedgerView";
 import { ReportsView } from "@/components/finance/ReportsView";
 import { SettingsView } from "@/components/finance/SettingsView";
 import { TransactionDialog } from "@/components/finance/TransactionDialog";
+import { ScanPayDialog } from "@/components/finance/ScanPayDialog";
 import { useLedger } from "@/hooks/use-ledger";
 import type { Transaction, TxInput } from "@/lib/ledger";
+import { formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const TABS = ["dashboard", "ledger", "reports", "tools"] as const;
@@ -80,6 +83,8 @@ function TabLink({ tab, active, mobile }: { tab: Tab; active: boolean; mobile?: 
 function Index() {
   const { tab = "dashboard" } = Route.useSearch();
   const ledger = useLedger();
+  const navigate = Route.useNavigate();
+  const [scanOpen, setScanOpen] = useState(false);
   const [dialog, setDialog] = useState<{ open: boolean; editing: Transaction | null }>({
     open: false,
     editing: null,
@@ -109,10 +114,21 @@ function Index() {
               <TabLink key={t} tab={t} active={tab === t} />
             ))}
           </nav>
-          <Button onClick={() => setDialog({ open: true, editing: null })} className="shrink-0">
-            <Plus className="size-4" />
-            Add transaction
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button onClick={() => setScanOpen(true)}>
+              <ScanLine className="size-4" />
+              Scan &amp; Pay
+            </Button>
+            <Button
+              variant="outline"
+              aria-label="Add transaction"
+              onClick={() => setDialog({ open: true, editing: null })}
+              className="bg-card"
+            >
+              <Plus className="size-4" />
+              <span className="hidden lg:inline">Add transaction</span>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -143,7 +159,11 @@ function Index() {
             onLoadSelfTest={ledger.replaceAll}
           />
         ) : (
-          <Dashboard transactions={ledger.transactions} onLoadSelfTest={ledger.replaceAll} />
+          <Dashboard
+            transactions={ledger.transactions}
+            onLoadSelfTest={ledger.replaceAll}
+            onScanPay={() => setScanOpen(true)}
+          />
         )}
       </main>
 
@@ -161,6 +181,19 @@ function Index() {
         editing={dialog.editing}
         onOpenChange={(open) => setDialog((d) => ({ open, editing: open ? d.editing : null }))}
         onSave={save}
+      />
+
+      <ScanPayDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onPaid={(input, payee) => {
+          ledger.add(input);
+          setScanOpen(false);
+          void navigate({ to: "/", search: {} });
+          toast.success(`Paid ${formatINR(input.amount)} to ${payee}`, {
+            description: `Logged to your ledger via ${input.channel}`,
+          });
+        }}
       />
     </div>
   );
