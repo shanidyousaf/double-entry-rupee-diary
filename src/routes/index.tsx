@@ -31,7 +31,7 @@ const TAB_META: Record<Tab, { label: string; icon: LucideIcon }> = {
   tools: { label: "Tools", icon: Wrench },
 };
 
-const TITLE = "LedgerLite — Personal double-entry accounting in ₹";
+const TITLE = "Zbook — Personal double-entry accounting in ₹";
 const DESCRIPTION =
   "Track income, expenses, loans and card bills with true double-entry books: daily ledger, monthly P&L and a balance sheet that always balances.";
 
@@ -102,7 +102,7 @@ function Index() {
         <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto]">
           <Link to="/" className="flex min-w-0 items-center gap-2.5">
             <img src="/favicon.svg" alt="" className="size-8 shrink-0 rounded-lg" />
-            <span className="truncate font-display text-xl font-semibold">LedgerLite</span>
+            <span className="truncate font-display text-xl font-semibold">Zbook</span>
           </Link>
           <nav aria-label="Sections" className="hidden items-center justify-center gap-1 md:flex">
             {TABS.map((t) => (

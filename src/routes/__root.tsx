@@ -82,10 +82,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "LedgerLite — Personal double-entry accounting in ₹" },
+      { title: "Zbook — Personal double-entry accounting in ₹" },
       { name: "description", content: "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR." },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "LedgerLite — Personal double-entry accounting in ₹" },
+      { property: "og:title", content: "Zbook — Personal double-entry accounting in ₹" },
       { property: "og:description", content: "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
