@@ -38,3 +38,24 @@ export function parseUpiQr(text: string): UpiPayee | null {
 }
 
 export const SAMPLE_QR = "upi://pay?pa=metrofuel@okaxis&pn=Metro%20Fuel%20Station&am=500.00&cu=INR";
+
+export type UpiApp = "GPay" | "PhonePe" | "CRED" | "Other UPI";
+
+/** Android package names published in the supported UPI app lists. */
+const ANDROID_PACKAGES = {
+  GPay: "com.google.android.apps.nbu.paisa.user",
+  PhonePe: "com.phonepe.app",
+  CRED: "com.dreamplug.androidapp",
+} as const;
+
+export function upiLaunchLink(uri: string, app: UpiApp, userAgent: string): string {
+  if (/Android/i.test(userAgent) && app !== "Other UPI") {
+    return `intent://${uri.slice("upi://".length)}#Intent;scheme=upi;package=${ANDROID_PACKAGES[app]};end`;
+  }
+  // Generic UPI lets the device choose a supported app on other platforms.
+  return uri;
+}
+
+export function shouldAutoLaunchUpi(userAgent: string): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(userAgent);
+}

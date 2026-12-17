@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { Camera, CheckCircle2, ExternalLink, QrCode, X } from "lucide-react";
 import {
   Dialog,
@@ -21,7 +22,14 @@ import {
   type TxInput,
   type TxType,
 } from "@/lib/ledger";
-import { SAMPLE_QR, buildUpiUri, isValidUpiId, parseUpiQr } from "@/lib/upi";
+import {
+  SAMPLE_QR,
+  buildUpiUri,
+  isValidUpiId,
+  parseUpiQr,
+  upiLaunchLink,
+  shouldAutoLaunchUpi,
+} from "@/lib/upi";
 import { formatINR, todayISO } from "@/lib/format";
 import { Chip } from "./TransactionDialog";
 
@@ -64,7 +72,14 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
   const [category, setCategory] = useState<ExpenseCategoryId>("food");
   const [app, setApp] = useState<PayApp>("GPay");
   const [error, setError] = useState("");
-  const [pendingUri, setPendingUri] = useState<string | null>(null);
+  const [pending, setPending] = useState<{
+    uri: string;
+    launchLink: string;
+    input: TxInput;
+    name: string;
+    upiId: string;
+  } | null>(null);
+  const logged = useRef(false);
 
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState("");
@@ -196,35 +211,52 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
     stopCamera();
     const uri = buildUpiUri({ upiId, payeeName: name, amount: value });
     setError("");
-    setPendingUri(uri);
-    openUpiApp(uri);
+    const launchLink = upiLaunchLink(uri, app, navigator.userAgent);
+    logged.current = false;
+    // Render the status card before an external app can take focus.
+    flushSync(() =>
+      setPending({
+        uri,
+        launchLink,
+        name,
+        upiId: upiId.trim(),
+        input: {
+          type,
+          amount: value,
+          date: todayISO(),
+          channel: app,
+          account: "bank",
+          category: type === "expense" ? category : null,
+          note: `${name} (${upiId.trim()})`,
+        },
+      }),
+    );
+    if (shouldAutoLaunchUpi(navigator.userAgent)) openUpiApp(launchLink);
   };
 
   const logPayment = () => {
-    onPaid(
-      {
-        type,
-        amount: value,
-        date: todayISO(),
-        channel: app,
-        account: "bank",
-        category: type === "expense" ? category : null,
-        note: `${name} (${upiId.trim()})`,
-      },
-      name,
-    );
+    if (!pending || logged.current) return;
+    logged.current = true;
+    try {
+      onPaid(pending.input, pending.name);
+    } catch {
+      logged.current = false;
+      setError("Could not log the payment. Please try again.");
+    }
   };
 
-  if (pendingUri) {
+  if (pending) {
     return (
       <div className="space-y-4">
         <div className="rounded-xl bg-ink p-5 text-ink-foreground">
-          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Paying via {app}</p>
-          <p className="num mt-2 text-3xl font-semibold">{formatINR(value)}</p>
-          <p className="mt-2 text-sm">
-            to <span className="font-semibold">{name}</span>
+          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">
+            Paying via {pending.input.channel}
           </p>
-          <p className="text-sm text-ink-muted">{upiId.trim()}</p>
+          <p className="num mt-2 text-3xl font-semibold">{formatINR(pending.input.amount)}</p>
+          <p className="mt-2 text-sm">
+            to <span className="font-semibold">{pending.name}</span>
+          </p>
+          <p className="text-sm text-ink-muted">{pending.upiId}</p>
         </div>
 
         <div>
@@ -233,15 +265,24 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
             data-testid="upi-uri"
             className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-xs"
           >
-            {pendingUri}
+            {pending.uri}
           </p>
           <a
-            href={pendingUri}
+            href={pending.launchLink}
             className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
           >
             <ExternalLink className="size-4" />
-            Open UPI app again
+            Open {pending.input.channel === "Other UPI" ? "UPI app" : pending.input.channel}
           </a>
+          {pending.launchLink !== pending.uri && (
+            <a href={pending.uri} className="mt-2 block text-sm text-primary underline">
+              Choose another UPI app
+            </a>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">
+            On desktop, open your payment app separately or use the confirmation below for testing.
+            App selection depends on device support.
+          </p>
         </div>
 
         <div
@@ -251,8 +292,9 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
         >
           <p className="text-sm font-semibold text-accent-foreground">Confirm Payment Status</p>
           <p className="mt-1 text-xs text-accent-foreground">
-            Finish the payment in your UPI app, then tell Zbook how it went. Nothing is logged until
-            you confirm.
+            Mark as paid only after completing the payment, or to simulate it during testing. This
+            is your confirmation, not bank-verified payment status. Nothing is logged until you
+            confirm.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Button
@@ -260,12 +302,24 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
               className="h-12 bg-success text-success-foreground hover:bg-success/90"
             >
               <CheckCircle2 className="size-4" />
-              Payment Success (Log to Ledger)
+              Mark as Paid (Log to Ledger)
             </Button>
-            <Button variant="outline" onClick={() => setPendingUri(null)} className="h-12 bg-card">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPending(null);
+                setError("");
+              }}
+              className="h-12 bg-card"
+            >
               <X className="size-4" />
               Cancel
             </Button>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
           </div>
         </div>
       </div>
