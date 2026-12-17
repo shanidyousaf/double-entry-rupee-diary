@@ -1,22 +1,166 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  BookOpenText,
+  LayoutDashboard,
+  PieChart,
+  Plus,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dashboard } from "@/components/finance/Dashboard";
+import { LedgerView } from "@/components/finance/LedgerView";
+import { ReportsView } from "@/components/finance/ReportsView";
+import { SettingsView } from "@/components/finance/SettingsView";
+import { TransactionDialog } from "@/components/finance/TransactionDialog";
+import { useLedger } from "@/hooks/use-ledger";
+import type { Transaction, TxInput } from "@/lib/ledger";
+import { cn } from "@/lib/utils";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+const TABS = ["dashboard", "ledger", "reports", "tools"] as const;
+type Tab = (typeof TABS)[number];
+const isTab = (v: unknown): v is Tab =>
+  typeof v === "string" && (TABS as readonly string[]).includes(v);
+
+const TAB_META: Record<Tab, { label: string; icon: LucideIcon }> = {
+  dashboard: { label: "Dashboard", icon: LayoutDashboard },
+  ledger: { label: "Ledger", icon: BookOpenText },
+  reports: { label: "Reports", icon: PieChart },
+  tools: { label: "Tools", icon: Wrench },
+};
+
+const TITLE = "LedgerLite — Personal double-entry accounting in ₹";
+const DESCRIPTION =
+  "Track income, expenses, loans and card bills with true double-entry books: daily ledger, monthly P&L and a balance sheet that always balances.";
+
 export const Route = createFileRoute("/")({
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
+    const tab = search["tab"];
+    return isTab(tab) && tab !== "dashboard" ? { tab } : {};
+  },
+  head: () => ({
+    meta: [
+      { title: TITLE },
+      { name: "description", content: DESCRIPTION },
+      { property: "og:title", content: TITLE },
+      { property: "og:description", content: DESCRIPTION },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function TabLink({ tab, active, mobile }: { tab: Tab; active: boolean; mobile?: boolean }) {
+  const { label, icon: Icon } = TAB_META[tab];
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
+    <Link
+      to="/"
+      search={tab === "dashboard" ? {} : { tab }}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        mobile
+          ? "flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-medium"
+          : "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
+        active
+          ? mobile
+            ? "text-primary"
+            : "bg-secondary text-foreground"
+          : "text-muted-foreground hover:text-foreground",
+      )}
     >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
+      <Icon className={mobile ? "size-5" : "size-4"} />
+      {label}
+    </Link>
+  );
+}
+
+function Index() {
+  const { tab = "dashboard" } = Route.useSearch();
+  const ledger = useLedger();
+  const [dialog, setDialog] = useState<{ open: boolean; editing: Transaction | null }>({
+    open: false,
+    editing: null,
+  });
+
+  const save = (input: TxInput) => {
+    if (dialog.editing) {
+      ledger.edit(dialog.editing.id, input);
+      toast.success("Transaction updated");
+    } else {
+      ledger.add(input);
+      toast.success("Transaction added");
+    }
+    setDialog({ open: false, editing: null });
+  };
+
+  return (
+    <div className="min-h-dvh pb-24 md:pb-10">
+      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-md">
+        <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 md:grid-cols-[auto_minmax(0,1fr)_auto]">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5">
+            <img src="/favicon.svg" alt="" className="size-8 shrink-0 rounded-lg" />
+            <span className="truncate font-display text-xl font-semibold">LedgerLite</span>
+          </Link>
+          <nav aria-label="Sections" className="hidden items-center justify-center gap-1 md:flex">
+            {TABS.map((t) => (
+              <TabLink key={t} tab={t} active={tab === t} />
+            ))}
+          </nav>
+          <Button onClick={() => setDialog({ open: true, editing: null })} className="shrink-0">
+            <Plus className="size-4" />
+            Add transaction
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-5 md:py-8">
+        {!ledger.ready ? (
+          <div className="space-y-4" aria-busy="true" aria-label="Loading your books">
+            <div className="h-40 animate-pulse rounded-2xl bg-muted" />
+            <div className="h-24 animate-pulse rounded-xl bg-muted" />
+          </div>
+        ) : tab === "ledger" ? (
+          <LedgerView
+            transactions={ledger.transactions}
+            onEdit={(tx) => setDialog({ open: true, editing: tx })}
+            onDelete={(id) => {
+              ledger.remove(id);
+              toast.success("Transaction deleted and reversed");
+            }}
+          />
+        ) : tab === "reports" ? (
+          <ReportsView transactions={ledger.transactions} />
+        ) : tab === "tools" ? (
+          <SettingsView
+            transactions={ledger.transactions}
+            onImport={(inputs) => {
+              ledger.addMany(inputs);
+              toast.success(`Imported ${inputs.length} transactions`);
+            }}
+            onLoadSelfTest={ledger.replaceAll}
+          />
+        ) : (
+          <Dashboard transactions={ledger.transactions} onLoadSelfTest={ledger.replaceAll} />
+        )}
+      </main>
+
+      <nav
+        aria-label="Sections"
+        className="fixed inset-x-0 bottom-0 z-30 flex border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      >
+        {TABS.map((t) => (
+          <TabLink key={t} tab={t} active={tab === t} mobile />
+        ))}
+      </nav>
+
+      <TransactionDialog
+        open={dialog.open}
+        editing={dialog.editing}
+        onOpenChange={(open) => setDialog((d) => ({ open, editing: open ? d.editing : null }))}
+        onSave={save}
       />
     </div>
   );

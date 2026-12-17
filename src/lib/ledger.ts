@@ -1,0 +1,272 @@
+// Double-entry engine. Every figure in the app is derived from the transaction
+// list plus the opening balances below; nothing is stored as a running total.
+
+export const CHANNELS = ["GPay", "PhonePe", "CRED", "Bank", "Cash"] as const;
+export type Channel = (typeof CHANNELS)[number];
+
+export const TX_TYPES = [
+  "expense",
+  "income",
+  "loan_given",
+  "loan_received",
+  "loan_taken",
+  "loan_repayment",
+  "cc_settlement",
+  "cash_withdrawal",
+] as const;
+export type TxType = (typeof TX_TYPES)[number];
+
+export type AccountKind = "asset" | "liability" | "income" | "expense";
+export type CashAccountId = "bank" | "cash";
+export type ExpenseCategoryId = "food" | "fuel" | "groceries" | "bills" | "misc";
+export type AccountId =
+  CashAccountId | "loan_receivable" | "cc_payable" | "loan_payable" | "income" | ExpenseCategoryId;
+
+export interface Account {
+  id: AccountId;
+  name: string;
+  kind: AccountKind;
+  opening: number;
+}
+
+export const ACCOUNTS: readonly Account[] = [
+  { id: "bank", name: "Bank Account", kind: "asset", opening: 100000 },
+  { id: "cash", name: "Cash in Hand", kind: "asset", opening: 10000 },
+  { id: "loan_receivable", name: "Loan Receivable", kind: "asset", opening: 0 },
+  { id: "cc_payable", name: "Credit Card / CRED Payable", kind: "liability", opening: 15000 },
+  { id: "loan_payable", name: "Loan Payable", kind: "liability", opening: 0 },
+  { id: "income", name: "Salary / Income", kind: "income", opening: 0 },
+  { id: "food", name: "Food", kind: "expense", opening: 0 },
+  { id: "fuel", name: "Fuel", kind: "expense", opening: 0 },
+  { id: "groceries", name: "Groceries", kind: "expense", opening: 0 },
+  { id: "bills", name: "Bills & Utilities", kind: "expense", opening: 0 },
+  { id: "misc", name: "Misc", kind: "expense", opening: 0 },
+];
+
+export const ACCOUNT_BY_ID = Object.fromEntries(ACCOUNTS.map((a) => [a.id, a])) as Record<
+  AccountId,
+  Account
+>;
+
+export const EXPENSE_CATEGORIES: readonly ExpenseCategoryId[] = [
+  "food",
+  "fuel",
+  "groceries",
+  "bills",
+  "misc",
+];
+export const CASH_ACCOUNTS: readonly CashAccountId[] = ["bank", "cash"];
+
+export type Direction = "in" | "out" | "transfer";
+
+export const TYPE_META: Record<
+  TxType,
+  { label: string; direction: Direction; fixedBank: boolean }
+> = {
+  expense: { label: "Expense", direction: "out", fixedBank: false },
+  income: { label: "Income", direction: "in", fixedBank: false },
+  loan_given: { label: "Loan Given", direction: "out", fixedBank: false },
+  loan_received: { label: "Loan Repaid to Me", direction: "in", fixedBank: false },
+  loan_taken: { label: "Loan Taken", direction: "in", fixedBank: false },
+  loan_repayment: { label: "Loan Repayment", direction: "out", fixedBank: false },
+  cc_settlement: { label: "Card / CRED Bill", direction: "out", fixedBank: true },
+  cash_withdrawal: { label: "Cash Withdrawal", direction: "transfer", fixedBank: true },
+};
+
+export interface Transaction {
+  id: string;
+  type: TxType;
+  /** Rupees, always positive. */
+  amount: number;
+  /** yyyy-mm-dd */
+  date: string;
+  channel: Channel;
+  /** The Bank/Cash side of the entry. */
+  account: CashAccountId;
+  /** Only set for expenses. */
+  category: ExpenseCategoryId | null;
+  note: string;
+  createdAt: number;
+}
+
+export type TxInput = Omit<Transaction, "id" | "createdAt">;
+
+export interface Posting {
+  debit: AccountId;
+  credit: AccountId;
+}
+
+/** The one debit and one credit each transaction type produces. */
+export function getPosting(tx: Pick<Transaction, "type" | "account" | "category">): Posting {
+  switch (tx.type) {
+    case "income":
+      return { debit: tx.account, credit: "income" };
+    case "expense":
+      return { debit: tx.category ?? "misc", credit: tx.account };
+    case "loan_given":
+      return { debit: "loan_receivable", credit: tx.account };
+    case "loan_received":
+      return { debit: tx.account, credit: "loan_receivable" };
+    case "loan_taken":
+      return { debit: tx.account, credit: "loan_payable" };
+    case "loan_repayment":
+      return { debit: "loan_payable", credit: tx.account };
+    case "cc_settlement":
+      return { debit: "cc_payable", credit: "bank" };
+    case "cash_withdrawal":
+      return { debit: "cash", credit: "bank" };
+  }
+}
+
+const toPaise = (rupees: number) => Math.round(rupees * 100);
+const toRupees = (paise: number) => paise / 100;
+const isDebitNormal = (kind: AccountKind) => kind === "asset" || kind === "expense";
+
+export function normalizeInput(input: TxInput): TxInput {
+  if (!Number.isFinite(input.amount) || input.amount <= 0) {
+    throw new Error("Amount must be greater than zero");
+  }
+  const meta = TYPE_META[input.type];
+  return {
+    type: input.type,
+    amount: toRupees(toPaise(input.amount)),
+    date: input.date,
+    channel: input.channel,
+    account: meta.fixedBank ? "bank" : input.account,
+    category: input.type === "expense" ? (input.category ?? "misc") : null,
+    note: input.note.trim(),
+  };
+}
+
+export function addTransaction(
+  list: readonly Transaction[],
+  input: TxInput,
+  id: string,
+  createdAt: number,
+): Transaction[] {
+  return [...list, { ...normalizeInput(input), id, createdAt }];
+}
+
+/** Removes a transaction; its debit and credit disappear from every total. */
+export function deleteTransaction(list: readonly Transaction[], id: string): Transaction[] {
+  return list.filter((t) => t.id !== id);
+}
+
+/** Reverses the original entry in full, then posts the updated one in its place. */
+export function editTransaction(
+  list: readonly Transaction[],
+  id: string,
+  input: TxInput,
+): Transaction[] {
+  const index = list.findIndex((t) => t.id === id);
+  const original = list[index];
+  if (!original) return [...list];
+  const reversed = deleteTransaction(list, id);
+  const updated: Transaction = { ...normalizeInput(input), id, createdAt: original.createdAt };
+  return [...reversed.slice(0, index), updated, ...reversed.slice(index)];
+}
+
+function balancesInPaise(
+  txs: readonly Transaction[],
+  withOpening: boolean,
+): Record<AccountId, number> {
+  const out = {} as Record<AccountId, number>;
+  for (const a of ACCOUNTS) out[a.id] = withOpening ? toPaise(a.opening) : 0;
+  for (const tx of txs) {
+    const { debit, credit } = getPosting(tx);
+    const amt = toPaise(tx.amount);
+    out[debit] += isDebitNormal(ACCOUNT_BY_ID[debit].kind) ? amt : -amt;
+    out[credit] += isDebitNormal(ACCOUNT_BY_ID[credit].kind) ? -amt : amt;
+  }
+  return out;
+}
+
+const sumKind = (b: Record<AccountId, number>, kind: AccountKind) =>
+  ACCOUNTS.filter((a) => a.kind === kind).reduce((s, a) => s + b[a.id], 0);
+
+const mapToRupees = (b: Record<AccountId, number>) => {
+  const out = {} as Record<AccountId, number>;
+  for (const a of ACCOUNTS) out[a.id] = toRupees(b[a.id]);
+  return out;
+};
+
+export interface Summary {
+  balances: Record<AccountId, number>;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalIncome: number;
+  totalExpense: number;
+  netPL: number;
+  openingNetWorth: number;
+  closingNetWorth: number;
+  /** Total Assets − (Total Liabilities + Opening Net Worth + Net P&L). */
+  discrepancy: number;
+  balanced: boolean;
+}
+
+export function openingNetWorth(): number {
+  const opening = balancesInPaise([], true);
+  return toRupees(sumKind(opening, "asset") - sumKind(opening, "liability"));
+}
+
+export function summarize(txs: readonly Transaction[]): Summary {
+  const b = balancesInPaise(txs, true);
+  const assets = sumKind(b, "asset");
+  const liabilities = sumKind(b, "liability");
+  const income = sumKind(b, "income");
+  const expense = sumKind(b, "expense");
+  const net = income - expense;
+  const openingNW = toPaise(openingNetWorth());
+  const discrepancy = assets - (liabilities + openingNW + net);
+  return {
+    balances: mapToRupees(b),
+    totalAssets: toRupees(assets),
+    totalLiabilities: toRupees(liabilities),
+    totalIncome: toRupees(income),
+    totalExpense: toRupees(expense),
+    netPL: toRupees(net),
+    openingNetWorth: toRupees(openingNW),
+    closingNetWorth: toRupees(openingNW + net),
+    discrepancy: toRupees(discrepancy),
+    balanced: discrepancy === 0,
+  };
+}
+
+export interface ProfitAndLoss {
+  income: number;
+  expense: number;
+  net: number;
+  byAccount: Record<AccountId, number>;
+}
+
+/** P&L for one month ("yyyy-mm"), or for all time when month is null. */
+export function profitAndLoss(txs: readonly Transaction[], month: string | null): ProfitAndLoss {
+  const scoped = month ? txs.filter((t) => t.date.startsWith(month)) : txs;
+  const b = balancesInPaise(scoped, false);
+  const income = sumKind(b, "income");
+  const expense = sumKind(b, "expense");
+  return {
+    income: toRupees(income),
+    expense: toRupees(expense),
+    net: toRupees(income - expense),
+    byAccount: mapToRupees(b),
+  };
+}
+
+/** Money that left Bank/Cash, per payment channel. Transfers are not outflow. */
+export function channelOutflow(txs: readonly Transaction[]): Record<Channel, number> {
+  const paise = {} as Record<Channel, number>;
+  for (const c of CHANNELS) paise[c] = 0;
+  for (const tx of txs) {
+    if (TYPE_META[tx.type].direction === "out") paise[tx.channel] += toPaise(tx.amount);
+  }
+  const out = {} as Record<Channel, number>;
+  for (const c of CHANNELS) out[c] = toRupees(paise[c]);
+  return out;
+}
+
+export function sortNewestFirst(txs: readonly Transaction[]): Transaction[] {
+  return [...txs].sort((a, b) =>
+    a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1,
+  );
+}

@@ -1,0 +1,175 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import {
+  ACCOUNTS,
+  CHANNELS,
+  channelOutflow,
+  profitAndLoss,
+  sortNewestFirst,
+  summarize,
+  type Transaction,
+} from "@/lib/ledger";
+import { formatINR, formatMonth, todayISO } from "@/lib/format";
+import { BalanceBadge } from "./meta";
+import { TxRow } from "./TxRow";
+import { SelfTestButton } from "./SelfTestButton";
+
+interface Props {
+  transactions: Transaction[];
+  onLoadSelfTest: (t: Transaction[]) => void;
+}
+
+function Stat({
+  label,
+  value,
+  hint,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: "good" | "bad";
+}) {
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-card">
+      <p className="text-xs uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p
+        className={
+          tone === "good"
+            ? "num mt-1.5 text-xl font-semibold text-success sm:text-2xl"
+            : tone === "bad"
+              ? "num mt-1.5 text-xl font-semibold text-destructive sm:text-2xl"
+              : "num mt-1.5 text-xl font-semibold sm:text-2xl"
+        }
+      >
+        {value}
+      </p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function Dashboard({ transactions, onLoadSelfTest }: Props) {
+  const s = summarize(transactions);
+  const month = todayISO().slice(0, 7);
+  const monthly = profitAndLoss(transactions, month);
+  const outflow = channelOutflow(transactions);
+  const maxOut = Math.max(1, ...CHANNELS.map((c) => outflow[c]));
+  const totalOut = CHANNELS.reduce((sum, c) => sum + outflow[c], 0);
+  const recent = sortNewestFirst(transactions).slice(0, 5);
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-2xl bg-ink p-5 text-ink-foreground shadow-card sm:p-7">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Net worth</p>
+          <BalanceBadge balanced={s.balanced} discrepancy={formatINR(Math.abs(s.discrepancy))} />
+        </div>
+        <p data-testid="net-worth" className="num mt-3 text-4xl font-semibold sm:text-5xl">
+          {formatINR(s.closingNetWorth)}
+        </p>
+        <p className="mt-3 text-sm text-ink-muted">
+          Balance sheet check: <span className="num">{formatINR(s.totalAssets)}</span> assets ={" "}
+          <span className="num">{formatINR(s.totalLiabilities)}</span> liabilities +{" "}
+          <span className="num">{formatINR(s.openingNetWorth)}</span> opening +{" "}
+          <span className="num">{formatINR(s.netPL)}</span> P&amp;L
+        </p>
+      </section>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <Stat label="Total assets" value={formatINR(s.totalAssets)} />
+        <Stat label="Total liabilities" value={formatINR(s.totalLiabilities)} />
+        <div className="col-span-2 lg:col-span-1">
+          <Stat
+            label="Monthly P&L surplus"
+            value={formatINR(monthly.net)}
+            hint={`${formatMonth(month)} · ${formatINR(monthly.income)} in, ${formatINR(monthly.expense)} spent`}
+            tone={monthly.net < 0 ? "bad" : "good"}
+          />
+        </div>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="rounded-xl border bg-card p-5 shadow-card">
+          <h2 className="font-display text-lg font-semibold">Accounts</h2>
+          {(["asset", "liability"] as const).map((kind) => (
+            <div key={kind} className="mt-4">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">
+                {kind === "asset" ? "Assets" : "Liabilities"}
+              </p>
+              <ul className="mt-1 divide-y">
+                {ACCOUNTS.filter((a) => a.kind === kind).map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                    <span className="min-w-0 truncate">{a.name}</span>
+                    <span className="num shrink-0 font-medium">{formatINR(s.balances[a.id])}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+
+        <section className="rounded-xl border bg-card p-5 shadow-card">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-display text-lg font-semibold">Channel summary</h2>
+            <span className="num text-sm text-muted-foreground">{formatINR(totalOut)} out</span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Total money paid out through each payment app.
+          </p>
+          <ul className="mt-4 space-y-3.5">
+            {CHANNELS.map((c) => (
+              <li key={c} data-testid={`channel-${c}`}>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-medium">{c}</span>
+                  <span className="num">{formatINR(outflow[c])}</span>
+                </div>
+                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-500"
+                    style={{ width: `${(outflow[c] / maxOut) * 100}%` }}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <section className="rounded-xl border bg-card p-5 shadow-card">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-semibold">Recent entries</h2>
+          <Link
+            to="/"
+            search={{ tab: "ledger" }}
+            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            Daily ledger <ArrowRight className="size-4" />
+          </Link>
+        </div>
+        {recent.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            No transactions yet. Add your first one, or load the test cases to see the books in
+            action.
+          </p>
+        ) : (
+          <ul className="mt-2 divide-y">
+            {recent.map((t) => (
+              <TxRow key={t.id} tx={t} showDate />
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="grid grid-cols-1 items-center gap-3 rounded-xl border border-dashed bg-card/60 p-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-semibold">Verify the engine</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Runs 12 scripted steps, including an edit and a delete, and checks the final totals.
+          </p>
+        </div>
+        <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
+      </section>
+    </div>
+  );
+}

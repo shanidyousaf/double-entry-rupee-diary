@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- All balances and reports are derived from the transaction list by `src/lib/ledger.ts`; never store running totals. Why: edits and deletes can then never drift.
+- Transactions persist in browser localStorage via `src/hooks/use-ledger.ts`, with no backend or login. Why: the user asked for instant use without sign-in.
+- Accounting logic stays in pure functions under `src/lib` with tests in `src/test`. Why: the rules must be testable without the UI.
