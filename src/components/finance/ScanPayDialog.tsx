@@ -291,10 +291,14 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
           className="rounded-xl border border-warning bg-accent p-4"
         >
           <p className="text-sm font-semibold text-accent-foreground">Confirm Payment Status</p>
+          <p className="mt-1 text-sm font-medium text-accent-foreground">
+            Tap &ldquo;Mark as Paid (Log to Ledger)&rdquo; only if your UPI app actually completed
+            the payment.
+          </p>
           <p className="mt-1 text-xs text-accent-foreground">
-            Mark as paid only after completing the payment, or to simulate it during testing. This
-            is your confirmation, not bank-verified payment status. Nothing is logged until you
-            confirm.
+            Zbook cannot see your bank account, so this is your confirmation &mdash; not
+            bank-verified payment status. If the payment failed, was declined, or you closed the
+            app, tap Cancel instead. Nothing is logged until you confirm.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Button

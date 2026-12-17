@@ -9,6 +9,20 @@ describe("Scan & Pay", () => {
     ).toBe("upi://pay?pa=metrofuel@okaxis&pn=Metro%20Fuel%20Station&am=500.00&cu=INR");
   });
 
+  it("keeps the payment link to exactly pa, pn, am and cu=INR", () => {
+    const uri = buildUpiUri({
+      upiId: "rahul.store@okhdfcbank",
+      payeeName: "Amit & Sons",
+      amount: 1250.5,
+    });
+    expect(uri).toBe("upi://pay?pa=rahul.store@okhdfcbank&pn=Amit%20%26%20Sons&am=1250.50&cu=INR");
+    const query = new URLSearchParams(uri.slice("upi://pay?".length));
+    expect([...query.keys()].sort()).toEqual(["am", "cu", "pa", "pn"]);
+    expect(query.get("cu")).toBe("INR");
+    expect(query.get("pn")).toBe("Amit & Sons");
+    expect(query.get("am")).toBe("1250.50");
+  });
+
   it("rejects a bad UPI ID or a zero amount", () => {
     expect(() => buildUpiUri({ upiId: "not-a-upi-id", payeeName: "X", amount: 10 })).toThrow();
     expect(() => buildUpiUri({ upiId: "a.b@okaxis", payeeName: "X", amount: 0 })).toThrow();

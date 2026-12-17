@@ -40,6 +40,18 @@ describe("Payment confirmation", () => {
       account: "bank",
     });
   });
+  it("reminds the user to confirm only after the UPI app completed the payment", () => {
+    const onPaid = vi.fn();
+    render(<ScanPayDialog open onOpenChange={() => undefined} onPaid={onPaid} />);
+    fireEvent.click(screen.getByRole("button", { name: "Simulate QR Scan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Proceed to Pay" }));
+    const card = screen.getByRole("group", { name: "Confirm Payment Status" });
+    expect(card.textContent).toContain("only if your UPI app actually completed the payment");
+    expect(card.textContent).toContain("not bank-verified payment status");
+    expect(card.textContent).toContain("tap Cancel instead");
+    expect(onPaid).not.toHaveBeenCalled();
+  });
+
   it("cancel posts nothing and allows a fresh confirmation", () => {
     const onPaid = vi.fn();
     render(<ScanPayDialog open onOpenChange={() => undefined} onPaid={onPaid} />);

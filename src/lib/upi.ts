@@ -11,7 +11,11 @@ const UPI_ID = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z][a-zA-Z0-9.-]+$/;
 
 export const isValidUpiId = (id: string) => UPI_ID.test(id.trim());
 
-/** Standard UPI deep link with pa, pn, am and cu=INR. */
+/**
+ * Standard UPI deep link carrying exactly four parameters — pa, pn, am and cu=INR —
+ * all URL-encoded. Nothing else is appended: extra parameters make UPI apps flag the
+ * link as suspicious.
+ */
 export function buildUpiUri(payee: { upiId: string; payeeName: string; amount: number }): string {
   if (!isValidUpiId(payee.upiId)) throw new Error("Invalid UPI ID");
   if (!Number.isFinite(payee.amount) || payee.amount <= 0) {
