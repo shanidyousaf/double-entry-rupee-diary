@@ -155,9 +155,19 @@ function Index() {
             }}
           />
         ) : tab === "reports" ? (
-          <ReportsView transactions={ledger.transactions} sources={sources} />
+          <ReportsView
+            transactions={ledger.transactions}
+            sources={sources}
+            opening={ledger.opening}
+          />
         ) : tab === "tools" ? (
           <SettingsView
+            opening={ledger.opening}
+            needsOpeningSetup={ledger.needsOpeningSetup}
+            onSaveOpening={ledger.saveOpening}
+            onRemoveSamples={ledger.removeSamples}
+            onClearTransactions={ledger.clearTransactions}
+            onFactoryReset={ledger.factoryReset}
             sources={sources}
             onCreateIncomeSource={ledger.createIncomeSource}
             transactions={ledger.transactions}
@@ -165,12 +175,13 @@ function Index() {
               ledger.addMany(inputs);
               toast.success(`Imported ${inputs.length} transactions`);
             }}
-            onLoadSelfTest={ledger.replaceAll}
+            onLoadSelfTest={ledger.loadSelfTest}
           />
         ) : (
           <Dashboard
+            opening={ledger.opening}
             transactions={ledger.transactions}
-            onLoadSelfTest={ledger.replaceAll}
+            onLoadSelfTest={ledger.loadSelfTest}
             onScanPay={() => setScanOpen(true)}
           />
         )}

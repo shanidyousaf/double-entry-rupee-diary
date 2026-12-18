@@ -69,11 +69,12 @@ export function CsvImport({
   const [overrides, setOverrides] = useState<Record<number, CsvOverride>>({});
   const [error, setError] = useState("");
   const [filename, setFilename] = useState("");
+  const [sample, setSample] = useState(false);
   const [summary, setSummary] = useState<{ count: number; skipped: number; total: number } | null>(
     null,
   );
   const headers = rows?.[0] ?? [];
-  const open = (text: string, name: string) => {
+  const open = (text: string, name: string, isSample = false) => {
     try {
       const parsed = parseCsv(text);
       const first = parsed[0];
@@ -81,6 +82,7 @@ export function CsvImport({
       setError("");
       setSummary(null);
       setFilename(name);
+      setSample(isSample);
       setRows(parsed);
       setMapping(guessMapping(first));
       setOverrides({});
@@ -100,7 +102,9 @@ export function CsvImport({
     if (submitting.current || !selected.length) return;
     submitting.current = true;
     try {
-      onImport(selected.map((d) => d.input));
+      onImport(
+        selected.map((d) => ({ ...d.input, ...(sample ? { origin: "sample" as const } : {}) })),
+      );
       setSummary({
         count: selected.length,
         skipped: drafts.length - selected.length,
@@ -141,7 +145,10 @@ export function CsvImport({
           {compact ? "CSV Import" : "Upload bank statement CSV"}
         </Button>
         {!compact && (
-          <Button variant="outline" onClick={() => open(SAMPLE_CSV, "Sample bank statement.csv")}>
+          <Button
+            variant="outline"
+            onClick={() => open(SAMPLE_CSV, "Sample bank statement.csv", true)}
+          >
             Load Sample Bank CSV
           </Button>
         )}

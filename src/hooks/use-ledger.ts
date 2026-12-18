@@ -4,6 +4,11 @@ import {
   addIncomeSource,
   deleteTransaction,
   editTransaction,
+  DEFAULT_OPENING,
+  ZERO_OPENING,
+  validateOpening,
+  removeSampleTransactions,
+  type OpeningBalances,
   type Transaction,
   type TxInput,
 } from "@/lib/ledger";
@@ -37,10 +42,28 @@ const newId = () =>
 export function useLedger() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [customIncomeSources, setCustomIncomeSources] = useState<string[]>([]);
+  const [opening, setOpening] = useState<OpeningBalances>(DEFAULT_OPENING);
+  const [needsOpeningSetup, setNeedsOpeningSetup] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     setTransactions(load());
+    try {
+      const saved = window.localStorage.getItem("zbook:books:v2");
+      if (saved) {
+        const book = JSON.parse(saved);
+        if (Array.isArray(book.transactions)) setTransactions(book.transactions);
+        if (book.opening)
+          setOpening(
+            book.opening.asOf
+              ? validateOpening(book.opening)
+              : { ...validateOpening({ ...book.opening, asOf: "2026-01-01" }), asOf: "" },
+          );
+        setNeedsOpeningSetup(book.needsOpeningSetup === true);
+      }
+    } catch {
+      /* Retain legacy entries and default openings if a saved book is invalid. */
+    }
     try {
       const saved: unknown = JSON.parse(
         window.localStorage.getItem("zbook:income-sources:v1") ?? "[]",
@@ -58,11 +81,15 @@ export function useLedger() {
   useEffect(() => {
     if (!ready) return;
     try {
+      window.localStorage.setItem(
+        "zbook:books:v2",
+        JSON.stringify({ transactions, opening, needsOpeningSetup }),
+      );
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
     } catch {
       // storage full or blocked: keep working in memory
     }
-  }, [transactions, ready]);
+  }, [transactions, opening, needsOpeningSetup, ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -100,8 +127,31 @@ export function useLedger() {
   }, []);
   const replaceAll = useCallback((next: Transaction[]) => setTransactions(next), []);
 
+  const saveOpening = (input: OpeningBalances) => {
+    setOpening(validateOpening(input));
+    setNeedsOpeningSetup(false);
+  };
+  const factoryReset = () => {
+    setTransactions([]);
+    setOpening(ZERO_OPENING);
+    setNeedsOpeningSetup(true);
+  };
+  const loadSelfTest = (next: Transaction[]) => {
+    setTransactions(next);
+    // Scripted totals require the original fixture, not user-defined openings.
+    setOpening(DEFAULT_OPENING);
+    setNeedsOpeningSetup(false);
+  };
+
   return {
     transactions,
+    opening,
+    needsOpeningSetup,
+    saveOpening,
+    factoryReset,
+    loadSelfTest,
+    removeSamples: () => setTransactions((prev) => removeSampleTransactions(prev)),
+    clearTransactions: () => setTransactions([]),
     customIncomeSources,
     createIncomeSource,
     ready,

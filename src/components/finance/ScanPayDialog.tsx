@@ -32,6 +32,8 @@ import {
 } from "@/lib/upi";
 import { formatINR, todayISO } from "@/lib/format";
 import { Chip } from "./TransactionDialog";
+import { MerchantGrid, MerchantQuickLaunch } from "./MerchantQuickLaunch";
+import type { Merchant } from "@/lib/merchants";
 
 const PAY_TYPES = ["expense", "loan_given", "cc_settlement"] as const satisfies readonly TxType[];
 type PayType = (typeof PAY_TYPES)[number];
@@ -65,6 +67,7 @@ function openUpiApp(uri: string) {
 }
 
 function Body({ onPaid }: Pick<Props, "onPaid">) {
+  const [merchant, setMerchant] = useState<Merchant | null>(null);
   const [upiId, setUpiId] = useState("");
   const [payeeName, setPayeeName] = useState("");
   const [amount, setAmount] = useState("");
@@ -245,6 +248,18 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
     }
   };
 
+  if (merchant)
+    return (
+      <MerchantQuickLaunch
+        key={merchant.name}
+        merchant={merchant}
+        initialAmount={amount}
+        initialChannel={app}
+        onPaid={onPaid}
+        onCancel={() => setMerchant(null)}
+      />
+    );
+
   if (pending) {
     return (
       <div className="space-y-4">
@@ -298,7 +313,9 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
           <p className="mt-1 text-xs text-accent-foreground">
             Zbook cannot see your bank account, so this is your confirmation &mdash; not
             bank-verified payment status. If the payment failed, was declined, or you closed the
-            app, tap Cancel instead. Nothing is logged until you confirm.
+            app, tap Cancel instead. Nothing is logged until you confirm. If your UPI app shows a
+            risk decline, pay directly using the merchant’s QR or mobile number in your UPI app.
+            Confirm only after success.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Button
@@ -332,6 +349,37 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
 
   return (
     <form onSubmit={proceed} className="space-y-5">
+      <MerchantGrid
+        onPick={(m) => {
+          stopCamera();
+          setPayeeName(`${m.name} Order`);
+          setType("expense");
+          setCategory(m.category);
+          flushSync(() => setMerchant(m));
+          window.open(m.url, "_blank", "noopener,noreferrer");
+        }}
+      />
+      <section className="rounded-xl border p-4">
+        <h2 className="mb-2 text-sm font-semibold">UPI / Payments</h2>
+        <div className="grid grid-cols-2 gap-2">
+          {PAY_APPS.map((a) => (
+            <Chip
+              key={a}
+              active={app === a}
+              onClick={() => {
+                setApp(a);
+                document.getElementById("pay-upi")?.focus();
+              }}
+            >
+              {a}
+            </Chip>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Choose an app, then scan or enter the payee and amount below. The payment link uses only
+          pa, pn, am and cu=INR.
+        </p>
+      </section>
       <div>
         <div className={scanning ? "relative overflow-hidden rounded-xl bg-ink" : "hidden"}>
           <video
@@ -454,17 +502,6 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
             {getAccount(posting.debit).name}
           </p>
         )}
-      </div>
-
-      <div>
-        <p className={labelClass}>Payment app</p>
-        <div className="flex flex-wrap gap-2">
-          {PAY_APPS.map((a) => (
-            <Chip key={a} active={app === a} onClick={() => setApp(a)}>
-              {a}
-            </Chip>
-          ))}
-        </div>
       </div>
 
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">

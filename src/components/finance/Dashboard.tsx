@@ -7,6 +7,7 @@ import {
   profitAndLoss,
   sortNewestFirst,
   summarize,
+  type OpeningBalances,
   type Transaction,
 } from "@/lib/ledger";
 import { formatINR, formatMonth, todayISO } from "@/lib/format";
@@ -16,6 +17,7 @@ import { SelfTestButton } from "./SelfTestButton";
 
 interface Props {
   transactions: Transaction[];
+  opening: OpeningBalances;
   onLoadSelfTest: (t: Transaction[]) => void;
   onScanPay: () => void;
 }
@@ -50,8 +52,8 @@ function Stat({
   );
 }
 
-export function Dashboard({ transactions, onLoadSelfTest, onScanPay }: Props) {
-  const s = summarize(transactions);
+export function Dashboard({ transactions, opening, onLoadSelfTest, onScanPay }: Props) {
+  const s = summarize(transactions, opening);
   const month = todayISO().slice(0, 7);
   const monthly = profitAndLoss(transactions, month);
   const outflow = channelOutflow(transactions);
@@ -176,7 +178,8 @@ export function Dashboard({ transactions, onLoadSelfTest, onScanPay }: Props) {
         <div className="min-w-0">
           <h2 className="font-display text-lg font-semibold">Verify the engine</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Runs 12 scripted steps, including an edit and a delete, and checks the final totals.
+            Restores sample opening balances and runs 12 scripted steps, including an edit and a
+            delete, to check the final totals.
           </p>
         </div>
         <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />

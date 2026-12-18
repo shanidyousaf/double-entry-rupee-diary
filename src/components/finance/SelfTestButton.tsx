@@ -52,8 +52,8 @@ export function SelfTestButton({ hasTransactions, onLoad, variant = "outline" }:
           <AlertDialogHeader>
             <AlertDialogTitle>Replace your transactions?</AlertDialogTitle>
             <AlertDialogDescription>
-              This clears every transaction you have entered, keeps the opening balances, and loads
-              the 12 test cases instead.
+              This clears every transaction you have entered, restores the original sample opening
+              balances, and loads the 12 test cases instead.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

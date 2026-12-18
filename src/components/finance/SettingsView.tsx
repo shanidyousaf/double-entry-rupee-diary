@@ -1,11 +1,23 @@
-import { chartOfAccounts, type Transaction, type TxInput } from "@/lib/ledger";
+import {
+  chartOfAccounts,
+  type OpeningBalances,
+  type Transaction,
+  type TxInput,
+} from "@/lib/ledger";
 import { useState } from "react";
 import { IncomeSourceSelect } from "./IncomeSourceSelect";
 import { formatINR } from "@/lib/format";
 import { CsvImport } from "./CsvImport";
 import { SelfTestButton } from "./SelfTestButton";
+import { DataManagement } from "./DataManagement";
 
 interface Props {
+  opening: OpeningBalances;
+  needsOpeningSetup: boolean;
+  onSaveOpening: (input: OpeningBalances) => void;
+  onRemoveSamples: () => void;
+  onClearTransactions: () => void;
+  onFactoryReset: () => void;
   transactions: Transaction[];
   onImport: (inputs: TxInput[]) => void;
   onLoadSelfTest: (t: Transaction[]) => void;
@@ -19,11 +31,27 @@ export function SettingsView({
   onLoadSelfTest,
   sources,
   onCreateIncomeSource,
+  opening,
+  needsOpeningSetup,
+  onSaveOpening,
+  onRemoveSamples,
+  onClearTransactions,
+  onFactoryReset,
 }: Props) {
   const [source, setSource] = useState("Salary");
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Tools</h1>
+
+      <DataManagement
+        transactions={transactions}
+        opening={opening}
+        needsOpeningSetup={needsOpeningSetup}
+        onSaveOpening={onSaveOpening}
+        onRemoveSamples={onRemoveSamples}
+        onClearTransactions={onClearTransactions}
+        onFactoryReset={onFactoryReset}
+      />
 
       <section className="rounded-xl border bg-card p-5 shadow-card">
         <h2 className="font-display text-lg font-semibold">CSV import</h2>
@@ -41,7 +69,8 @@ export function SettingsView({
       <section className="rounded-xl border bg-card p-5 shadow-card">
         <h2 className="font-display text-lg font-semibold">Engine self-test</h2>
         <p className="mb-4 mt-1 text-sm text-muted-foreground">
-          Clears your transactions, keeps opening balances and runs the 12 scripted cases.
+          Clears your transactions, restores the original sample opening balances and runs the 12
+          scripted cases.
         </p>
         <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
       </section>
@@ -61,7 +90,7 @@ export function SettingsView({
           />
         </div>
         <ul className="mt-3 divide-y text-sm">
-          {chartOfAccounts(sources, transactions).map((a) => (
+          {chartOfAccounts(sources, transactions, opening).map((a) => (
             <li
               key={a.id}
               className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-2.5"

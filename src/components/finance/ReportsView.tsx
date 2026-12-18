@@ -6,7 +6,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { chartOfAccounts, profitAndLoss, summarize, type Transaction } from "@/lib/ledger";
+import {
+  chartOfAccounts,
+  profitAndLoss,
+  summarize,
+  type Transaction,
+  type OpeningBalances,
+} from "@/lib/ledger";
 import { formatINR, formatMonth, todayISO } from "@/lib/format";
 import { BalanceBadge } from "./meta";
 
@@ -44,8 +50,10 @@ const Heading = ({ children }: { children: React.ReactNode }) => (
 export function ReportsView({
   transactions,
   sources,
+  opening,
 }: {
   transactions: Transaction[];
+  opening: OpeningBalances;
   sources: string[];
 }) {
   const [period, setPeriod] = useState("all");
@@ -56,9 +64,9 @@ export function ReportsView({
   }, [transactions]);
 
   const pl = profitAndLoss(transactions, period === "all" ? null : period);
-  const s = summarize(transactions);
+  const s = summarize(transactions, opening);
   const of = (kind: string) =>
-    chartOfAccounts(sources, transactions).filter((a) => a.kind === kind);
+    chartOfAccounts(sources, transactions, opening).filter((a) => a.kind === kind);
 
   return (
     <div className="space-y-4">
@@ -132,7 +140,7 @@ export function ReportsView({
               />
 
               <Heading>Net worth</Heading>
-              <Line label="Opening net worth" value={s.openingNetWorth} />
+              <Line label="Opening equity / net worth" value={s.openingNetWorth} />
               <Line label="Net P&L to date" value={s.netPL} />
               <Line label="Closing net worth" value={s.closingNetWorth} bold testId="bs-networth" />
             </div>

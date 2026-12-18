@@ -36,3 +36,5 @@ use the editor.
 - Accounting logic stays in pure functions under `src/lib` with tests in `src/test`. Why: the rules must be testable without the UI.
 
 - Income sources use a backward-compatible optional transaction field; Salary retains the legacy income account ID and other sources resolve to dynamic income accounts in the pure ledger engine. Why: custom sources and old entries must balance without mutable account registries.
+
+- User-defined opening balances are passed explicitly into the pure ledger engine; the browser book stores transactions and opening configuration atomically with legacy fallback. Why: reset and report recalculation must agree without mutable global accounts.

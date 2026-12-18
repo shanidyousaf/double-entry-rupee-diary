@@ -27,7 +27,7 @@ export function runSelfTest(date: string, now: number): SelfTestResult {
   let n = 0;
   const add = (input: Omit<TxInput, "date">) => {
     n += 1;
-    list = addTransaction(list, { ...input, date }, `selftest-${n}`, now + n);
+    list = addTransaction(list, { ...input, date, origin: "self-test" }, `selftest-${n}`, now + n);
   };
 
   add({

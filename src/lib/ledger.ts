@@ -66,6 +66,56 @@ export const ACCOUNT_BY_ID = Object.fromEntries(ACCOUNTS.map((a) => [a.id, a])) 
   Account
 >;
 
+export const OPENING_ACCOUNTS = [
+  "bank",
+  "cash",
+  "loan_receivable",
+  "cc_payable",
+  "loan_payable",
+] as const;
+export type OpeningAccountId = (typeof OPENING_ACCOUNTS)[number];
+export interface OpeningBalances {
+  balances: Record<OpeningAccountId, number>;
+  asOf: string;
+}
+export const DEFAULT_OPENING: OpeningBalances = {
+  balances: { bank: 100000, cash: 10000, loan_receivable: 0, cc_payable: 15000, loan_payable: 0 },
+  asOf: "",
+};
+export const ZERO_OPENING: OpeningBalances = {
+  balances: { bank: 0, cash: 0, loan_receivable: 0, cc_payable: 0, loan_payable: 0 },
+  asOf: "",
+};
+
+export function validateOpening(input: OpeningBalances): OpeningBalances {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(input.asOf) ||
+    new Date(`${input.asOf}T00:00:00Z`).toISOString().slice(0, 10) !== input.asOf
+  )
+    throw new Error("Choose a valid as-of date.");
+  const balances = {} as Record<OpeningAccountId, number>;
+  for (const id of OPENING_ACCOUNTS) {
+    const amount = input.balances[id];
+    if (!Number.isFinite(amount) || amount < 0 || !Number.isSafeInteger(Math.round(amount * 100)))
+      throw new Error("Opening balances must be non-negative amounts.");
+    balances[id] = Math.round(amount * 100) / 100;
+  }
+  return { balances, asOf: input.asOf };
+}
+
+/** Only tagged or explicitly labelled demo rows are removed, never keyword guesses. */
+export function isSampleTransaction(tx: Transaction): boolean {
+  return (
+    tx.origin === "self-test" ||
+    tx.origin === "sample" ||
+    (/^selftest-\d+$/.test(tx.id) && /^Self-test \d+:/.test(tx.note))
+  );
+}
+
+export function removeSampleTransactions(txs: readonly Transaction[]): Transaction[] {
+  return txs.filter((tx) => !isSampleTransaction(tx));
+}
+
 /** Keep the legacy income ID for Salary so old entries retain their meaning. */
 export function incomeAccountId(source: string): IncomeAccountId {
   return source === "Salary" ? "income" : `income:${source}`;
@@ -103,9 +153,15 @@ export function addIncomeSource(sources: readonly string[], raw: string): string
 export function chartOfAccounts(
   custom: readonly string[] = [],
   transactions: readonly Transaction[] = [],
+  opening: OpeningBalances = DEFAULT_OPENING,
 ): Account[] {
   return [
-    ...ACCOUNTS.filter((a) => a.kind !== "income"),
+    ...ACCOUNTS.filter((a) => a.kind !== "income").map((a) => ({
+      ...a,
+      opening: OPENING_ACCOUNTS.includes(a.id as OpeningAccountId)
+        ? opening.balances[a.id as OpeningAccountId]
+        : 0,
+    })),
     ...incomeSources(custom, transactions).map((name) => getAccount(incomeAccountId(name))),
   ];
 }
@@ -149,6 +205,8 @@ export interface Transaction {
   category: ExpenseCategoryId | null;
   /** Missing on legacy entries; defaults to Salary. Only used for Income. */
   incomeSource?: string;
+  /** Provenance for safe removal of demo rows; absent on real entries. */
+  origin?: "self-test" | "sample";
   note: string;
   createdAt: number;
 }
@@ -202,6 +260,7 @@ export function normalizeInput(input: TxInput): TxInput {
     category: input.type === "expense" ? (input.category ?? "misc") : null,
     ...(input.type === "income" ? { incomeSource: input.incomeSource?.trim() || "Salary" } : {}),
     note: input.note.trim(),
+    ...(input.origin ? { origin: input.origin } : {}),
   };
 }
 
@@ -229,16 +288,23 @@ export function editTransaction(
   const original = list[index];
   if (!original) return [...list];
   const reversed = deleteTransaction(list, id);
-  const updated: Transaction = { ...normalizeInput(input), id, createdAt: original.createdAt };
+  const updated: Transaction = {
+    ...normalizeInput(input),
+    ...(original.origin ? { origin: original.origin } : {}),
+    id,
+    createdAt: original.createdAt,
+  };
   return [...reversed.slice(0, index), updated, ...reversed.slice(index)];
 }
 
 function balancesInPaise(
   txs: readonly Transaction[],
   withOpening: boolean,
+  opening: OpeningBalances = DEFAULT_OPENING,
 ): Record<AccountId, number> {
   const out = {} as Record<AccountId, number>;
-  for (const a of ACCOUNTS) out[a.id] = withOpening ? toPaise(a.opening) : 0;
+  for (const a of chartOfAccounts([], [], opening))
+    out[a.id] = withOpening ? toPaise(a.opening) : 0;
   for (const tx of txs) {
     const { debit, credit } = getPosting(tx);
     const amt = toPaise(tx.amount);
@@ -273,19 +339,42 @@ export interface Summary {
   balanced: boolean;
 }
 
-export function openingNetWorth(): number {
-  const opening = balancesInPaise([], true);
+export function openingNetWorth(config: OpeningBalances = DEFAULT_OPENING): number {
+  const opening = balancesInPaise([], true, config);
   return toRupees(sumKind(opening, "asset") - sumKind(opening, "liability"));
 }
 
-export function summarize(txs: readonly Transaction[]): Summary {
-  const b = balancesInPaise(txs, true);
+/** Derived opening journal, kept separate from operating transactions and P&L. */
+export function openingJournal(
+  config: OpeningBalances,
+): { name: string; debit: number; credit: number }[] {
+  const lines = OPENING_ACCOUNTS.map((id) => ({
+    name: getAccount(id).name,
+    debit: getAccount(id).kind === "asset" ? config.balances[id] : 0,
+    credit: getAccount(id).kind === "liability" ? config.balances[id] : 0,
+  }));
+  const equity = openingNetWorth(config);
+  return [
+    ...lines,
+    {
+      name: "Opening Equity / Opening Balance Adjustment",
+      debit: equity < 0 ? -equity : 0,
+      credit: equity > 0 ? equity : 0,
+    },
+  ];
+}
+
+export function summarize(
+  txs: readonly Transaction[],
+  opening: OpeningBalances = DEFAULT_OPENING,
+): Summary {
+  const b = balancesInPaise(txs, true, opening);
   const assets = sumKind(b, "asset");
   const liabilities = sumKind(b, "liability");
   const income = sumKind(b, "income");
   const expense = sumKind(b, "expense");
   const net = income - expense;
-  const openingNW = toPaise(openingNetWorth());
+  const openingNW = toPaise(openingNetWorth(opening));
   const discrepancy = assets - (liabilities + openingNW + net);
   return {
     balances: mapToRupees(b),
