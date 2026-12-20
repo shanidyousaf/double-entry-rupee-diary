@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { ArrowLeftRight } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,13 +12,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   ACCOUNT_BY_ID,
-  CASH_ACCOUNTS,
   CHANNELS,
+  DEFAULT_BANK_ACCOUNTS,
   EXPENSE_CATEGORIES,
   TX_TYPES,
   TYPE_META,
-  getPosting,
+  assertValidInternalTransfer,
   getAccount,
+  getPosting,
+  isBankAccountId,
+  type BankAccount,
   type CashAccountId,
   type Channel,
   type ExpenseCategoryId,
@@ -37,6 +41,7 @@ interface Props {
   onSave: (input: TxInput) => void;
   sources: string[];
   onCreateIncomeSource: (name: string) => string;
+  bankAccounts?: readonly BankAccount[];
 }
 
 export function Chip({
@@ -73,11 +78,30 @@ function Form({
   onSave,
   sources,
   onCreateIncomeSource,
-}: Pick<Props, "editing" | "onSave" | "sources" | "onCreateIncomeSource">) {
+  bankAccounts,
+}: Pick<Props, "editing" | "onSave" | "sources" | "onCreateIncomeSource" | "bankAccounts">) {
+  const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
+  const cashOptions: { id: CashAccountId; label: string }[] = [
+    ...banks
+      .filter((b) => !b.archived)
+      .map((b) => ({
+        id: b.id,
+        label: b.last4 ? `${b.name} ••${b.last4}` : b.name,
+      })),
+    { id: "cash", label: ACCOUNT_BY_ID.cash.name },
+  ];
+  const bankOptions = cashOptions.filter((o) => isBankAccountId(o.id));
+  const defaultBank: CashAccountId = bankOptions[0]?.id ?? "bank";
+  const defaultTarget: CashAccountId =
+    cashOptions.find((o) => o.id !== defaultBank)?.id ?? "cash";
+
   const [incomeSource, setIncomeSource] = useState(editing?.incomeSource ?? "Salary");
   const [type, setType] = useState<TxType>(editing?.type ?? "expense");
   const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
-  const [account, setAccount] = useState<CashAccountId>(editing?.account ?? "bank");
+  const [account, setAccount] = useState<CashAccountId>(editing?.account ?? defaultBank);
+  const [transferToAccount, setTransferToAccount] = useState<CashAccountId>(
+    editing?.transferToAccount ?? (editing?.account === "cash" ? defaultBank : defaultTarget),
+  );
   const [category, setCategory] = useState<ExpenseCategoryId>(editing?.category ?? "food");
   const [channel, setChannel] = useState<Channel>(editing?.channel ?? "GPay");
   const [date, setDate] = useState(editing?.date ?? todayISO());
@@ -85,23 +109,58 @@ function Form({
   const [error, setError] = useState("");
 
   const meta = TYPE_META[type];
-  const effectiveAccount: CashAccountId = meta.fixedBank ? "bank" : account;
-  const posting = getPosting({ type, account: effectiveAccount, category, incomeSource });
+  const effectiveAccount: CashAccountId = meta.fixedBank
+    ? isBankAccountId(account)
+      ? account
+      : defaultBank
+    : account;
+
+  let posting = { debit: effectiveAccount, credit: effectiveAccount } as ReturnType<typeof getPosting>;
+  try {
+    posting = getPosting({
+      type,
+      account: effectiveAccount,
+      ...(type === "internal_transfer" ? { transferToAccount } : {}),
+      category,
+      incomeSource,
+    });
+  } catch {
+    posting = { debit: effectiveAccount, credit: transferToAccount };
+  }
 
   const pickType = (t: TxType) => {
     setType(t);
+    setError("");
     if (t === "cc_settlement") setChannel("CRED");
     if (t === "cash_withdrawal") setChannel("Bank");
-    if (TYPE_META[t].fixedBank) setAccount("bank");
+    if (t === "internal_transfer") {
+      setChannel("Bank");
+      const fromId: CashAccountId = isBankAccountId(account) ? account : defaultBank;
+      setAccount(fromId);
+      if (transferToAccount === fromId) {
+        const nextTo = cashOptions.find((o) => o.id !== fromId)?.id ?? "cash";
+        setTransferToAccount(nextTo);
+      }
+    }
+    if (TYPE_META[t].fixedBank && !isBankAccountId(account)) {
+      setAccount(defaultBank);
+    }
   };
+
   const pickChannel = (c: Channel) => {
     setChannel(c);
-    if (meta.fixedBank) return;
+    if (meta.fixedBank || type === "internal_transfer") return;
     if (c === "Cash") setAccount("cash");
-    else if (account === "cash") setAccount("bank");
+    else if (account === "cash") setAccount(defaultBank);
   };
+
   const pickAccount = (a: CashAccountId) => {
     setAccount(a);
+    setError("");
+    if (type === "internal_transfer" && transferToAccount === a) {
+      const nextTo = cashOptions.find((o) => o.id !== a)?.id ?? "cash";
+      setTransferToAccount(nextTo);
+    }
     if (a === "cash") setChannel("Cash");
     else if (channel === "Cash") setChannel("Bank");
   };
@@ -117,12 +176,22 @@ function Form({
       setError("Pick a date");
       return;
     }
+    if (type === "internal_transfer") {
+      try {
+        assertValidInternalTransfer(effectiveAccount, transferToAccount);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Invalid internal transfer");
+        return;
+      }
+    }
+
     onSave({
       type,
       amount: value,
       date,
       channel,
       account: effectiveAccount,
+      ...(type === "internal_transfer" ? { transferToAccount } : {}),
       category: type === "expense" ? category : null,
       ...(type === "income" ? { incomeSource } : {}),
       note,
@@ -135,9 +204,9 @@ function Form({
         <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
           Type
         </Label>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {TX_TYPES.map((t) => {
-            const Icon = TYPE_ICON[t];
+            const Icon = TYPE_ICON[t as keyof typeof TYPE_ICON] ?? ArrowLeftRight;
             return (
               <Chip
                 key={t}
@@ -224,25 +293,85 @@ function Form({
         </div>
       </div>
 
-      {!meta.fixedBank ? (
+      {type === "internal_transfer" ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
+              From account
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              {cashOptions.map((o) => (
+                <Chip
+                  key={o.id}
+                  active={effectiveAccount === o.id}
+                  onClick={() => pickAccount(o.id)}
+                  className="flex-1 text-left"
+                >
+                  {o.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
+              To account
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              {cashOptions
+                .filter((o) => o.id !== effectiveAccount)
+                .map((o) => (
+                  <Chip
+                    key={o.id}
+                    active={transferToAccount === o.id}
+                    onClick={() => {
+                      setTransferToAccount(o.id);
+                      setError("");
+                    }}
+                    className="flex-1 text-left"
+                  >
+                    {o.label}
+                  </Chip>
+                ))}
+            </div>
+          </div>
+        </div>
+      ) : !meta.fixedBank ? (
         <div>
           <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
             {meta.direction === "in" ? "Received in" : "Paid from"}
           </Label>
-          <div className="flex gap-2">
-            {CASH_ACCOUNTS.map((a) => (
+          <div className="flex flex-wrap gap-2">
+            {cashOptions.map((o) => (
               <Chip
-                key={a}
-                active={account === a}
-                onClick={() => pickAccount(a)}
+                key={o.id}
+                active={account === o.id}
+                onClick={() => pickAccount(o.id)}
                 className="flex-1"
               >
-                {ACCOUNT_BY_ID[a].name}
+                {o.label}
               </Chip>
             ))}
           </div>
         </div>
-      ) : null}
+      ) : (
+        <div>
+          <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
+            Bank account
+          </Label>
+          <div className="flex flex-wrap gap-2">
+            {bankOptions.map((o) => (
+              <Chip
+                key={o.id}
+                active={effectiveAccount === o.id}
+                onClick={() => pickAccount(o.id)}
+                className="flex-1"
+              >
+                {o.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -271,9 +400,9 @@ function Form({
       </div>
 
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">Dr</span> {getAccount(posting.debit).name}
+        <span className="font-semibold text-foreground">Dr</span> {getAccount(posting.debit, banks).name}
         <span className="mx-2">·</span>
-        <span className="font-semibold text-foreground">Cr</span> {getAccount(posting.credit).name}
+        <span className="font-semibold text-foreground">Cr</span> {getAccount(posting.credit, banks).name}
       </p>
 
       <Button type="submit" size="lg" className="h-12 w-full text-base">
@@ -290,6 +419,7 @@ export function TransactionDialog({
   onSave,
   sources,
   onCreateIncomeSource,
+  bankAccounts,
 }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -311,6 +441,7 @@ export function TransactionDialog({
             onSave={onSave}
             sources={sources}
             onCreateIncomeSource={onCreateIncomeSource}
+            {...(bankAccounts === undefined ? {} : { bankAccounts })}
           />
         ) : null}
       </DialogContent>

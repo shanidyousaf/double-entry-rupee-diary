@@ -41,21 +41,21 @@ describe("Income sources", () => {
       (l, s, i) => addTransaction(l, income(s), String(i), i),
       [],
     );
-    expect(profitAndLoss(list, null).income).toBe(6000);
-    expect(profitAndLoss(list, "2026-11").income).toBe(0);
+    expect(profitAndLoss(list, null)["income"]).toBe(6000);
+    expect(profitAndLoss(list, "2026-11")["income"]).toBe(0);
     expect(summarize(list).totalIncome).toBe(6000);
     expect(summarize(list).balanced).toBe(true);
   });
   it("preserves legacy income amounts as Salary", () => {
     const legacy = { ...income(), id: "old", createdAt: 0 };
     expect(getPosting(legacy).credit).toBe("income");
-    expect(profitAndLoss([legacy], null).byAccount.income).toBe(1000);
+    expect(profitAndLoss([legacy], null).byAccount["income"]).toBe(1000);
   });
   it("reverses the previous source on edit and removes its impact on delete", () => {
     const list = addTransaction([], income("Salary"), "1", 0);
     const edited = editTransaction(list, "1", { ...income("Rental Income"), amount: 2500 });
     const pl = profitAndLoss(edited, null);
-    expect(pl.byAccount.income).toBe(0);
+    expect(pl.byAccount["income"]).toBe(0);
     expect(pl.byAccount[incomeAccountId("Rental Income")]).toBe(2500);
     expect(summarize(edited).balanced).toBe(true);
     expect(summarize(deleteTransaction(edited, "1"))).toEqual(summarize([]));

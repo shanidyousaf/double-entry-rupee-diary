@@ -3,10 +3,12 @@ import { ArrowRight, ScanLine } from "lucide-react";
 import {
   ACCOUNTS,
   CHANNELS,
+  DEFAULT_BANK_ACCOUNTS,
   channelOutflow,
   profitAndLoss,
   sortNewestFirst,
   summarize,
+  type BankAccount,
   type OpeningBalances,
   type Transaction,
 } from "@/lib/ledger";
@@ -18,6 +20,7 @@ import { SelfTestButton } from "./SelfTestButton";
 interface Props {
   transactions: Transaction[];
   opening: OpeningBalances;
+  bankAccounts?: readonly BankAccount[];
   onLoadSelfTest: (t: Transaction[]) => void;
   onScanPay: () => void;
 }
@@ -52,14 +55,39 @@ function Stat({
   );
 }
 
-export function Dashboard({ transactions, opening, onLoadSelfTest, onScanPay }: Props) {
-  const s = summarize(transactions, opening);
+export function Dashboard({
+  transactions,
+  opening,
+  bankAccounts,
+  onLoadSelfTest,
+  onScanPay,
+}: Props) {
+  const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
+  const s = summarize(transactions, opening, banks);
   const month = todayISO().slice(0, 7);
   const monthly = profitAndLoss(transactions, month);
   const outflow = channelOutflow(transactions);
   const maxOut = Math.max(1, ...CHANNELS.map((c) => outflow[c]));
   const totalOut = CHANNELS.reduce((sum, c) => sum + outflow[c], 0);
   const recent = sortNewestFirst(transactions).slice(0, 5);
+
+  const assetRows = [
+    ...banks
+      .filter((b) => !b.archived)
+      .map((b) => ({
+        id: b.id,
+        name: b.last4 ? `${b.name} ••${b.last4}` : b.name,
+      })),
+    ...ACCOUNTS.filter((a) => a.kind === "asset" && a.id !== "bank").map((a) => ({
+      id: a.id,
+      name: a.name,
+    })),
+  ];
+
+  const liabilityRows = ACCOUNTS.filter((a) => a.kind === "liability").map((a) => ({
+    id: a.id,
+    name: a.name,
+  }));
 
   return (
     <div className="space-y-5">
@@ -103,23 +131,32 @@ export function Dashboard({ transactions, opening, onLoadSelfTest, onScanPay }: 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="rounded-xl border bg-card p-5 shadow-card">
           <h2 className="font-display text-lg font-semibold">Accounts</h2>
-          {(["asset", "liability"] as const).map((kind) => (
-            <div key={kind} className="mt-4">
-              <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                {kind === "asset" ? "Assets" : "Liabilities"}
-              </p>
-              <ul className="mt-1 divide-y">
-                {ACCOUNTS.filter((a) => a.kind === kind).map((a) => (
-                  <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-                    <span className="min-w-0 truncate">{a.name}</span>
-                    <span className="num shrink-0 font-medium">
-                      {formatINR(s.balances[a.id] ?? 0)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <div className="mt-4">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">Assets</p>
+            <ul className="mt-1 divide-y">
+              {assetRows.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="min-w-0 truncate">{a.name}</span>
+                  <span className="num shrink-0 font-medium">
+                    {formatINR(s.balances[a.id] ?? 0)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="mt-4">
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">Liabilities</p>
+            <ul className="mt-1 divide-y">
+              {liabilityRows.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="min-w-0 truncate">{a.name}</span>
+                  <span className="num shrink-0 font-medium">
+                    {formatINR(s.balances[a.id] ?? 0)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         <section className="rounded-xl border bg-card p-5 shadow-card">

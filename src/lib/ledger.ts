@@ -13,11 +13,13 @@ export const TX_TYPES = [
   "loan_repayment",
   "cc_settlement",
   "cash_withdrawal",
+  "internal_transfer",
 ] as const;
 export type TxType = (typeof TX_TYPES)[number];
 
 export type AccountKind = "asset" | "liability" | "income" | "expense";
-export type CashAccountId = "bank" | "cash";
+export type BankAccountId = "bank" | `bank:${string}`;
+export type CashAccountId = BankAccountId | "cash";
 export type ExpenseCategoryId = "food" | "fuel" | "groceries" | "bills" | "misc";
 export const INCOME_SOURCES = [
   "Salary",
@@ -35,6 +37,19 @@ export type AccountId =
   | IncomeAccountId
   | ExpenseCategoryId;
 
+export interface BankAccount {
+  id: BankAccountId;
+  name: string;
+  bankName?: string;
+  last4?: string;
+  opening: number;
+  archived?: boolean;
+}
+
+export const DEFAULT_BANK_ACCOUNTS: readonly BankAccount[] = [
+  { id: "bank", name: "Primary Bank Account", opening: 100000 },
+];
+
 export interface Account {
   id: AccountId;
   name: string;
@@ -43,7 +58,7 @@ export interface Account {
 }
 
 export const ACCOUNTS: readonly Account[] = [
-  { id: "bank", name: "Bank Account", kind: "asset", opening: 100000 },
+  { id: "bank", name: "Primary Bank Account", kind: "asset", opening: 100000 },
   { id: "cash", name: "Cash in Hand", kind: "asset", opening: 10000 },
   { id: "loan_receivable", name: "Loan Receivable", kind: "asset", opening: 0 },
   { id: "cc_payable", name: "Credit Card / CRED Payable", kind: "liability", opening: 15000 },
@@ -103,6 +118,46 @@ export function validateOpening(input: OpeningBalances): OpeningBalances {
   return { balances, asOf: input.asOf };
 }
 
+export function isBankAccountId(id: string): id is BankAccountId {
+  return id === "bank" || id.startsWith("bank:");
+}
+
+export function isCashAccountId(id: string): id is CashAccountId {
+  return id === "cash" || isBankAccountId(id);
+}
+
+export function makeBankAccountId(label: string, existingIds: readonly string[] = []): BankAccountId {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const base = `bank:${slug || "account"}` as BankAccountId;
+  if (!existingIds.includes(base)) return base;
+  let i = 2;
+  while (existingIds.includes(`${base}-${i}`)) i += 1;
+  return `${base}-${i}` as BankAccountId;
+}
+
+export function normalizeBankAccounts(
+  banks: readonly BankAccount[] = [],
+  legacyBankOpening = 100000,
+): BankAccount[] {
+  const list = banks.length > 0 ? banks : [...DEFAULT_BANK_ACCOUNTS];
+  const hasPrimary = list.some((b) => b.id === "bank");
+  const normalized = list.map((b) => ({
+    ...b,
+    name: b.name.trim() || "Bank Account",
+    opening: Number.isFinite(b.opening) ? Math.round(b.opening * 100) / 100 : 0,
+  }));
+  if (hasPrimary) {
+    return normalized.map((b) =>
+      b.id === "bank" && banks.length === 0 ? { ...b, opening: legacyBankOpening } : b,
+    );
+  }
+  return [{ id: "bank", name: "Primary Bank Account", opening: legacyBankOpening }, ...normalized];
+}
+
 /** Only tagged or explicitly labelled demo rows are removed, never keyword guesses. */
 export function isSampleTransaction(tx: Transaction): boolean {
   return (
@@ -121,8 +176,21 @@ export function incomeAccountId(source: string): IncomeAccountId {
   return source === "Salary" ? "income" : `income:${source}`;
 }
 
-export function getAccount(id: AccountId): Account {
+export function getAccount(id: AccountId, banks: readonly BankAccount[] = []): Account {
   if (id.startsWith("income:")) return { id, name: id.slice(7), kind: "income", opening: 0 };
+  if (isBankAccountId(id)) {
+    const found = banks.find((b) => b.id === id);
+    if (found) {
+      return {
+        id: found.id,
+        name: found.last4 ? `${found.name} ••${found.last4}` : found.name,
+        kind: "asset",
+        opening: found.opening,
+      };
+    }
+    if (id === "bank") return ACCOUNT_BY_ID.bank;
+    return { id, name: id.slice(5) || "Bank Account", kind: "asset", opening: 0 };
+  }
   const account = ACCOUNT_BY_ID[id];
   if (!account) throw new Error("Unknown account");
   return account;
@@ -154,14 +222,28 @@ export function chartOfAccounts(
   custom: readonly string[] = [],
   transactions: readonly Transaction[] = [],
   opening: OpeningBalances = DEFAULT_OPENING,
+  banks: readonly BankAccount[] = [],
 ): Account[] {
-  return [
-    ...ACCOUNTS.filter((a) => a.kind !== "income").map((a) => ({
+  const normalizedBanks = normalizeBankAccounts(banks, opening.balances.bank);
+  const bankAccountsAsAccounts: Account[] = normalizedBanks.map((b) => ({
+    id: b.id,
+    name: b.last4 ? `${b.name} ••${b.last4}` : b.name,
+    kind: "asset",
+    opening: b.opening,
+  }));
+
+  const baseNonIncome = ACCOUNTS.filter((a) => a.kind !== "income" && !isBankAccountId(a.id)).map(
+    (a) => ({
       ...a,
       opening: OPENING_ACCOUNTS.includes(a.id as OpeningAccountId)
         ? opening.balances[a.id as OpeningAccountId]
         : 0,
-    })),
+    }),
+  );
+
+  return [
+    ...bankAccountsAsAccounts,
+    ...baseNonIncome,
     ...incomeSources(custom, transactions).map((name) => getAccount(incomeAccountId(name))),
   ];
 }
@@ -189,6 +271,7 @@ export const TYPE_META: Record<
   loan_repayment: { label: "Loan Repayment", direction: "out", fixedBank: false },
   cc_settlement: { label: "Card / CRED Bill", direction: "out", fixedBank: true },
   cash_withdrawal: { label: "Cash Withdrawal", direction: "transfer", fixedBank: true },
+  internal_transfer: { label: "Internal Transfer", direction: "transfer", fixedBank: false },
 };
 
 export interface Transaction {
@@ -199,8 +282,10 @@ export interface Transaction {
   /** yyyy-mm-dd */
   date: string;
   channel: Channel;
-  /** The Bank/Cash side of the entry. */
+  /** The Bank/Cash side of the entry (source account for transfers/withdrawals). */
   account: CashAccountId;
+  /** Destination cash/bank account for internal_transfer (or optional for cash_withdrawal). */
+  transferToAccount?: CashAccountId;
   /** Only set for expenses. */
   category: ExpenseCategoryId | null;
   /** Missing on legacy entries; defaults to Salary. Only used for Income. */
@@ -218,9 +303,26 @@ export interface Posting {
   credit: AccountId;
 }
 
+/** Guard against self-transfers and accidental P&L pollution on internal transfers. */
+export function assertValidInternalTransfer(
+  fromAccount: CashAccountId,
+  toAccount: CashAccountId | undefined,
+): CashAccountId {
+  if (!toAccount) {
+    throw new Error("Choose a destination bank or cash account for internal transfer.");
+  }
+  if (!isCashAccountId(fromAccount) || !isCashAccountId(toAccount)) {
+    throw new Error("Internal transfers can only move between Bank and Cash accounts.");
+  }
+  if (fromAccount === toAccount) {
+    throw new Error("Source and destination accounts must be different.");
+  }
+  return toAccount;
+}
+
 /** The one debit and one credit each transaction type produces. */
 export function getPosting(
-  tx: Pick<Transaction, "type" | "account" | "category" | "incomeSource">,
+  tx: Pick<Transaction, "type" | "account" | "transferToAccount" | "category" | "incomeSource">,
 ): Posting {
   switch (tx.type) {
     case "income":
@@ -236,9 +338,16 @@ export function getPosting(
     case "loan_repayment":
       return { debit: "loan_payable", credit: tx.account };
     case "cc_settlement":
-      return { debit: "cc_payable", credit: "bank" };
+      return { debit: "cc_payable", credit: isBankAccountId(tx.account) ? tx.account : "bank" };
     case "cash_withdrawal":
-      return { debit: "cash", credit: "bank" };
+      return {
+        debit: tx.transferToAccount ?? "cash",
+        credit: isBankAccountId(tx.account) ? tx.account : "bank",
+      };
+    case "internal_transfer": {
+      const toAccount = assertValidInternalTransfer(tx.account, tx.transferToAccount);
+      return { debit: toAccount, credit: tx.account };
+    }
   }
 }
 
@@ -251,12 +360,26 @@ export function normalizeInput(input: TxInput): TxInput {
     throw new Error("Amount must be greater than zero");
   }
   const meta = TYPE_META[input.type];
+  const account: CashAccountId = meta.fixedBank
+    ? isBankAccountId(input.account)
+      ? input.account
+      : "bank"
+    : input.account;
+
+  let transferToAccount: CashAccountId | undefined;
+  if (input.type === "internal_transfer") {
+    transferToAccount = assertValidInternalTransfer(account, input.transferToAccount);
+  } else if (input.type === "cash_withdrawal") {
+    transferToAccount = input.transferToAccount ?? "cash";
+  }
+
   return {
     type: input.type,
     amount: toRupees(toPaise(input.amount)),
     date: input.date,
     channel: input.channel,
-    account: meta.fixedBank ? "bank" : input.account,
+    account,
+    ...(transferToAccount ? { transferToAccount } : {}),
     category: input.type === "expense" ? (input.category ?? "misc") : null,
     ...(input.type === "income" ? { incomeSource: input.incomeSource?.trim() || "Salary" } : {}),
     note: input.note.trim(),
@@ -301,32 +424,37 @@ function balancesInPaise(
   txs: readonly Transaction[],
   withOpening: boolean,
   opening: OpeningBalances = DEFAULT_OPENING,
-): Record<AccountId, number> {
-  const out = {} as Record<AccountId, number>;
-  for (const a of chartOfAccounts([], [], opening))
+  banks: readonly BankAccount[] = [],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const a of chartOfAccounts([], [], opening, banks)) {
     out[a.id] = withOpening ? toPaise(a.opening) : 0;
+  }
   for (const tx of txs) {
     const { debit, credit } = getPosting(tx);
     const amt = toPaise(tx.amount);
-    out[debit] = (out[debit] ?? 0) + (isDebitNormal(getAccount(debit).kind) ? amt : -amt);
-    out[credit] = (out[credit] ?? 0) + (isDebitNormal(getAccount(credit).kind) ? -amt : amt);
+    const debitKind = getAccount(debit, banks).kind;
+    const creditKind = getAccount(credit, banks).kind;
+    out[debit] = (out[debit] ?? 0) + (isDebitNormal(debitKind) ? amt : -amt);
+    out[credit] = (out[credit] ?? 0) + (isDebitNormal(creditKind) ? -amt : amt);
   }
   return out;
 }
 
-const sumKind = (b: Record<AccountId, number>, kind: AccountKind) =>
-  (Object.keys(b) as AccountId[])
-    .filter((id) => getAccount(id).kind === kind)
+const sumKind = (b: Record<string, number>, kind: AccountKind, banks: readonly BankAccount[]) =>
+  Object.keys(b)
+    .filter((id) => getAccount(id as AccountId, banks).kind === kind)
     .reduce((s, id) => s + (b[id] ?? 0), 0);
 
-const mapToRupees = (b: Record<AccountId, number>) => {
-  const out = {} as Record<AccountId, number>;
-  for (const id of Object.keys(b) as AccountId[]) out[id] = toRupees(b[id] ?? 0);
+const mapToRupees = (b: Record<string, number>) => {
+  const out: Record<string, number> = {};
+  for (const id of Object.keys(b)) out[id] = toRupees(b[id] ?? 0);
   return out;
 };
 
 export interface Summary {
-  balances: Record<AccountId, number>;
+  balances: Record<string, number>;
+  bankBalances: Record<BankAccountId, number>;
   totalAssets: number;
   totalLiabilities: number;
   totalIncome: number;
@@ -339,23 +467,34 @@ export interface Summary {
   balanced: boolean;
 }
 
-export function openingNetWorth(config: OpeningBalances = DEFAULT_OPENING): number {
-  const opening = balancesInPaise([], true, config);
-  return toRupees(sumKind(opening, "asset") - sumKind(opening, "liability"));
+export function openingNetWorth(
+  config: OpeningBalances = DEFAULT_OPENING,
+  banks: readonly BankAccount[] = [],
+): number {
+  const opening = balancesInPaise([], true, config, banks);
+  return toRupees(sumKind(opening, "asset", banks) - sumKind(opening, "liability", banks));
 }
 
 /** Derived opening journal, kept separate from operating transactions and P&L. */
 export function openingJournal(
   config: OpeningBalances,
+  banks: readonly BankAccount[] = [],
 ): { name: string; debit: number; credit: number }[] {
-  const lines = OPENING_ACCOUNTS.map((id) => ({
-    name: getAccount(id).name,
-    debit: getAccount(id).kind === "asset" ? config.balances[id] : 0,
-    credit: getAccount(id).kind === "liability" ? config.balances[id] : 0,
+  const normalizedBanks = normalizeBankAccounts(banks, config.balances.bank);
+  const bankLines = normalizedBanks.map((b) => ({
+    name: b.last4 ? `${b.name} ••${b.last4}` : b.name,
+    debit: b.opening,
+    credit: 0,
   }));
-  const equity = openingNetWorth(config);
+  const otherLines = OPENING_ACCOUNTS.filter((id) => id !== "bank").map((id) => ({
+    name: getAccount(id, normalizedBanks).name,
+    debit: getAccount(id, normalizedBanks).kind === "asset" ? config.balances[id] : 0,
+    credit: getAccount(id, normalizedBanks).kind === "liability" ? config.balances[id] : 0,
+  }));
+  const equity = openingNetWorth(config, normalizedBanks);
   return [
-    ...lines,
+    ...bankLines,
+    ...otherLines,
     {
       name: "Opening Equity / Opening Balance Adjustment",
       debit: equity < 0 ? -equity : 0,
@@ -367,17 +506,26 @@ export function openingJournal(
 export function summarize(
   txs: readonly Transaction[],
   opening: OpeningBalances = DEFAULT_OPENING,
+  banks: readonly BankAccount[] = [],
 ): Summary {
-  const b = balancesInPaise(txs, true, opening);
-  const assets = sumKind(b, "asset");
-  const liabilities = sumKind(b, "liability");
-  const income = sumKind(b, "income");
-  const expense = sumKind(b, "expense");
+  const normalizedBanks = normalizeBankAccounts(banks, opening.balances.bank);
+  const b = balancesInPaise(txs, true, opening, normalizedBanks);
+  const assets = sumKind(b, "asset", normalizedBanks);
+  const liabilities = sumKind(b, "liability", normalizedBanks);
+  const income = sumKind(b, "income", normalizedBanks);
+  const expense = sumKind(b, "expense", normalizedBanks);
   const net = income - expense;
-  const openingNW = toPaise(openingNetWorth(opening));
+  const openingNW = toPaise(openingNetWorth(opening, normalizedBanks));
   const discrepancy = assets - (liabilities + openingNW + net);
+
+  const bankBalances = {} as Record<BankAccountId, number>;
+  for (const bank of normalizedBanks) {
+    bankBalances[bank.id] = toRupees(b[bank.id] ?? 0);
+  }
+
   return {
     balances: mapToRupees(b),
+    bankBalances,
     totalAssets: toRupees(assets),
     totalLiabilities: toRupees(liabilities),
     totalIncome: toRupees(income),
@@ -394,15 +542,19 @@ export interface ProfitAndLoss {
   income: number;
   expense: number;
   net: number;
-  byAccount: Record<AccountId, number>;
+  byAccount: Record<string, number>;
 }
 
 /** P&L for one month ("yyyy-mm"), or for all time when month is null. */
-export function profitAndLoss(txs: readonly Transaction[], month: string | null): ProfitAndLoss {
+export function profitAndLoss(
+  txs: readonly Transaction[],
+  month: string | null,
+  banks: readonly BankAccount[] = [],
+): ProfitAndLoss {
   const scoped = month ? txs.filter((t) => t.date.startsWith(month)) : txs;
-  const b = balancesInPaise(scoped, false);
-  const income = sumKind(b, "income");
-  const expense = sumKind(b, "expense");
+  const b = balancesInPaise(scoped, false, DEFAULT_OPENING, banks);
+  const income = sumKind(b, "income", banks);
+  const expense = sumKind(b, "expense", banks);
   return {
     income: toRupees(income),
     expense: toRupees(expense),

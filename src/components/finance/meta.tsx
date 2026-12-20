@@ -20,6 +20,7 @@ export const TYPE_ICON: Record<TxType, LucideIcon> = {
   loan_repayment: ArrowLeftRight,
   cc_settlement: CreditCard,
   cash_withdrawal: Banknote,
+  internal_transfer: ArrowLeftRight,
 };
 
 export function BalanceBadge({

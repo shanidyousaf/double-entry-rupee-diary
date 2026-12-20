@@ -35,7 +35,7 @@ describe("double-entry ledger", () => {
 
   it("income debits the asset and credits income", () => {
     const s = summarize(post([{ type: "income", amount: 60000 }]));
-    expect(s.balances.bank).toBe(160000);
+    expect(s.balances["bank"]).toBe(160000);
     expect(s.totalIncome).toBe(60000);
   });
 
@@ -43,8 +43,8 @@ describe("double-entry ledger", () => {
     const s = summarize(
       post([{ type: "expense", amount: 800, category: "groceries", account: "cash" }]),
     );
-    expect(s.balances.cash).toBe(9200);
-    expect(s.balances.groceries).toBe(800);
+    expect(s.balances["cash"]).toBe(9200);
+    expect(s.balances["groceries"]).toBe(800);
     expect(s.totalExpense).toBe(800);
   });
 
@@ -61,11 +61,11 @@ describe("double-entry ledger", () => {
     );
     expect(s.totalIncome).toBe(0);
     expect(s.totalExpense).toBe(0);
-    expect(s.balances.loan_receivable).toBe(6000);
-    expect(s.balances.loan_payable).toBe(13000);
-    expect(s.balances.cc_payable).toBe(0);
-    expect(s.balances.cash).toBe(15000);
-    expect(s.balances.bank).toBe(100000 - 10000 + 4000 + 20000 - 7000 - 15000 - 5000);
+    expect(s.balances["loan_receivable"]).toBe(6000);
+    expect(s.balances["loan_payable"]).toBe(13000);
+    expect(s.balances["cc_payable"]).toBe(0);
+    expect(s.balances["cash"]).toBe(15000);
+    expect(s.balances["bank"]).toBe(100000 - 10000 + 4000 + 20000 - 7000 - 15000 - 5000);
     expect(s.balanced).toBe(true);
   });
 
@@ -77,10 +77,10 @@ describe("double-entry ledger", () => {
       tx({ amount: 800, category: "fuel", account: "cash" }),
     );
     const s = summarize(edited);
-    expect(s.balances.bank).toBe(100000);
-    expect(s.balances.cash).toBe(9200);
-    expect(s.balances.food).toBe(0);
-    expect(s.balances.fuel).toBe(800);
+    expect(s.balances["bank"]).toBe(100000);
+    expect(s.balances["cash"]).toBe(9200);
+    expect(s.balances["food"]).toBe(0);
+    expect(s.balances["fuel"]).toBe(800);
     expect(s.balanced).toBe(true);
   });
 

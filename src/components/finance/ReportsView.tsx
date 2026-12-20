@@ -8,10 +8,12 @@ import {
 } from "@/components/ui/select";
 import {
   chartOfAccounts,
+  DEFAULT_BANK_ACCOUNTS,
   profitAndLoss,
   summarize,
-  type Transaction,
+  type BankAccount,
   type OpeningBalances,
+  type Transaction,
 } from "@/lib/ledger";
 import { formatINR, formatMonth, todayISO } from "@/lib/format";
 import { BalanceBadge } from "./meta";
@@ -51,10 +53,12 @@ export function ReportsView({
   transactions,
   sources,
   opening,
+  bankAccounts,
 }: {
   transactions: Transaction[];
   opening: OpeningBalances;
   sources: string[];
+  bankAccounts?: readonly BankAccount[];
 }) {
   const [period, setPeriod] = useState("all");
   const months = useMemo(() => {
@@ -63,10 +67,11 @@ export function ReportsView({
     return [...set].sort().reverse();
   }, [transactions]);
 
-  const pl = profitAndLoss(transactions, period === "all" ? null : period);
-  const s = summarize(transactions, opening);
+  const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
+  const pl = profitAndLoss(transactions, period === "all" ? null : period, banks);
+  const s = summarize(transactions, opening, banks);
   const of = (kind: string) =>
-    chartOfAccounts(sources, transactions, opening).filter((a) => a.kind === kind);
+    chartOfAccounts(sources, transactions, opening, banks).filter((a) => a.kind === kind);
 
   return (
     <div className="space-y-4">

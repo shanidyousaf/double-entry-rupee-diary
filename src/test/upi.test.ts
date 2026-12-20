@@ -53,8 +53,8 @@ describe("Scan & Pay", () => {
       0,
     );
     const s = summarize(list);
-    expect(s.balances.bank).toBe(99500);
-    expect(s.balances.fuel).toBe(500);
+    expect(s.balances["bank"]).toBe(99500);
+    expect(s.balances["fuel"]).toBe(500);
     expect(s.closingNetWorth).toBe(94500);
     expect(s.balanced).toBe(true);
     expect(channelOutflow(list)["Other UPI"]).toBe(500);

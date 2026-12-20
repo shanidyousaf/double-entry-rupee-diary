@@ -1,10 +1,16 @@
 import {
   chartOfAccounts,
+  DEFAULT_BANK_ACCOUNTS,
+  type BankAccount,
   type OpeningBalances,
   type Transaction,
   type TxInput,
 } from "@/lib/ledger";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { IncomeSourceSelect } from "./IncomeSourceSelect";
 import { formatINR } from "@/lib/format";
 import { CsvImport } from "./CsvImport";
@@ -19,6 +25,13 @@ interface Props {
   onClearTransactions: () => void;
   onFactoryReset: () => void;
   transactions: Transaction[];
+  bankAccounts?: readonly BankAccount[];
+  onAddBankAccount?: (input: {
+    name: string;
+    bankName?: string;
+    last4?: string;
+    opening: number;
+  }) => BankAccount | null;
   onImport: (inputs: TxInput[]) => void;
   onLoadSelfTest: (t: Transaction[]) => void;
   sources: string[];
@@ -27,6 +40,8 @@ interface Props {
 
 export function SettingsView({
   transactions,
+  bankAccounts,
+  onAddBankAccount,
   onImport,
   onLoadSelfTest,
   sources,
@@ -39,9 +54,126 @@ export function SettingsView({
   onFactoryReset,
 }: Props) {
   const [source, setSource] = useState("Salary");
+  const [bankName, setBankName] = useState("");
+  const [last4, setLast4] = useState("");
+  const [bankOpening, setBankOpening] = useState("0");
+  const [bankError, setBankError] = useState("");
+
+  const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
+
+  const handleAddBank = (e: FormEvent) => {
+    e.preventDefault();
+    setBankError("");
+    const trimmed = bankName.trim();
+    if (!trimmed) {
+      setBankError("Enter a bank name (e.g., HDFC, SBI, ICICI).");
+      return;
+    }
+    const openingVal = Number(bankOpening);
+    if (!Number.isFinite(openingVal) || openingVal < 0) {
+      setBankError("Opening balance must be 0 or greater.");
+      return;
+    }
+    if (!onAddBankAccount) {
+      setBankError("Bank account handler is not wired.");
+      return;
+    }
+    try {
+      const created = onAddBankAccount({
+        name: trimmed,
+        bankName: trimmed,
+        last4,
+        opening: openingVal,
+      });
+      setBankName("");
+      setLast4("");
+      setBankOpening("0");
+      toast.success(`Added ${created?.name ?? trimmed}`);
+    } catch (err) {
+      setBankError(err instanceof Error ? err.message : "Could not add bank account.");
+    }
+  };
+
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Tools</h1>
+
+      <section className="rounded-xl border bg-card p-5 shadow-card">
+        <h2 className="font-display text-lg font-semibold">Bank accounts</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Add multiple bank accounts (for example HDFC, SBI, ICICI) so you can select them in Add
+          transaction and Internal Transfer.
+        </p>
+
+        <form onSubmit={handleAddBank} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <div className="sm:col-span-2">
+            <Label htmlFor="bank-name" className="mb-1.5 block text-xs">
+              Bank / Account name
+            </Label>
+            <Input
+              id="bank-name"
+              placeholder="e.g. HDFC Savings"
+              value={bankName}
+              onChange={(e) => {
+                setBankName(e.target.value);
+                setBankError("");
+              }}
+            />
+          </div>
+          <div>
+            <Label htmlFor="bank-last4" className="mb-1.5 block text-xs">
+              Last 4 digits
+            </Label>
+            <Input
+              id="bank-last4"
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="1234"
+              value={last4}
+              onChange={(e) => setLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            />
+          </div>
+          <div>
+            <Label htmlFor="bank-opening" className="mb-1.5 block text-xs">
+              Opening (₹)
+            </Label>
+            <Input
+              id="bank-opening"
+              type="number"
+              min="0"
+              step="0.01"
+              value={bankOpening}
+              onChange={(e) => setBankOpening(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-4 flex flex-wrap items-center justify-between gap-2">
+            {bankError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {bankError}
+              </p>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                Saved in this browser and synced with your Chart of accounts.
+              </span>
+            )}
+            <Button type="submit">+ Add bank</Button>
+          </div>
+        </form>
+
+        <ul className="mt-4 divide-y border-t text-sm">
+          {banks.map((b) => (
+            <li
+              key={b.id}
+              className="flex items-center justify-between gap-3 py-2.5"
+            >
+              <span className="truncate font-medium">
+                {b.last4 ? `${b.name} ••${b.last4}` : b.name}
+              </span>
+              <span className="num text-muted-foreground">{formatINR(b.opening)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <DataManagement
         transactions={transactions}
@@ -90,7 +222,7 @@ export function SettingsView({
           />
         </div>
         <ul className="mt-3 divide-y text-sm">
-          {chartOfAccounts(sources, transactions, opening).map((a) => (
+          {chartOfAccounts(sources, transactions, opening, banks).map((a) => (
             <li
               key={a.id}
               className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-2.5"

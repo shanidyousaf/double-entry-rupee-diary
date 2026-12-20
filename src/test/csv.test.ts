@@ -60,10 +60,10 @@ describe("CSV bank import", () => {
     const s = summarize(post());
     expect(s.totalIncome).toBe(60000);
     expect(s.totalExpense).toBe(5149);
-    expect(s.balances.loan_receivable).toBe(6000);
-    expect(s.balances.cc_payable).toBe(7000);
-    expect(s.balances.cash).toBe(13000);
-    expect(s.balances.bank).toBe(137851);
+    expect(s.balances["loan_receivable"]).toBe(6000);
+    expect(s.balances["cc_payable"]).toBe(7000);
+    expect(s.balances["cash"]).toBe(13000);
+    expect(s.balances["bank"]).toBe(137851);
     expect(s.balanced).toBe(true);
   });
   it("skips existing duplicates by default but allows explicit force", () => {
@@ -121,7 +121,7 @@ describe("CSV bank import", () => {
     expect(summarize(edited).totalExpense).toBe(800);
     const deleted = deleteTransaction(edited, "0");
     expect(summarize(deleted).netPL).toBe(0);
-    expect(summarize(deleted).balances.loan_payable).toBe(20000);
+    expect(summarize(deleted).balances["loan_payable"]).toBe(20000);
     expect(summarize(deleted).balanced).toBe(true);
   });
 });

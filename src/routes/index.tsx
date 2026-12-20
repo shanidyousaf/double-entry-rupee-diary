@@ -159,10 +159,13 @@ function Index() {
             transactions={ledger.transactions}
             sources={sources}
             opening={ledger.opening}
+            bankAccounts={ledger.bankAccounts}
           />
         ) : tab === "tools" ? (
           <SettingsView
             opening={ledger.opening}
+            bankAccounts={ledger.bankAccounts}
+            onAddBankAccount={ledger.addBankAccount}
             needsOpeningSetup={ledger.needsOpeningSetup}
             onSaveOpening={ledger.saveOpening}
             onRemoveSamples={ledger.removeSamples}
@@ -180,6 +183,7 @@ function Index() {
         ) : (
           <Dashboard
             opening={ledger.opening}
+            bankAccounts={ledger.bankAccounts}
             transactions={ledger.transactions}
             onLoadSelfTest={ledger.loadSelfTest}
             onScanPay={() => setScanOpen(true)}
@@ -198,6 +202,7 @@ function Index() {
 
       <TransactionDialog
         sources={sources}
+        bankAccounts={ledger.bankAccounts}
         onCreateIncomeSource={ledger.createIncomeSource}
         open={dialog.open}
         editing={dialog.editing}
