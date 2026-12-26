@@ -34,8 +34,8 @@ import { TxRow } from "./TxRow";
 interface Props {
   transactions: Transaction[];
   onEdit: (tx: Transaction) => void;
-  onDelete: (id: string) => void;
-  onImport: (inputs: TxInput[]) => void;
+  onDelete: (id: string) => void | Promise<void>;
+  onImport: (inputs: TxInput[]) => void | Promise<void>;
   sources: string[];
   onCreateIncomeSource: (name: string) => string;
 }

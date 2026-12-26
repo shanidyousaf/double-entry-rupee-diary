@@ -6,7 +6,7 @@ import {
   type Transaction,
   type TxInput,
 } from "@/lib/ledger";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,10 +20,14 @@ import { DataManagement } from "./DataManagement";
 interface Props {
   opening: OpeningBalances;
   needsOpeningSetup: boolean;
-  onSaveOpening: (input: OpeningBalances) => void;
-  onRemoveSamples: () => void;
-  onClearTransactions: () => void;
-  onFactoryReset: () => void;
+  onSaveOpening: (input: OpeningBalances) => void | Promise<void>;
+  onRemoveSamples: () => void | Promise<void>;
+  onClearTransactions: () => void | Promise<void>;
+  onFactoryReset: () => void | Promise<void>;
+  /** Rendered under the page title (Cloud Sync & Backup). */
+  topSlot?: ReactNode;
+  /** The engine self-test replaces local books, so it is hidden while Cloud Sync is on. */
+  selfTestEnabled?: boolean;
   transactions: Transaction[];
   bankAccounts?: readonly BankAccount[];
   onAddBankAccount?: (input: {
@@ -31,8 +35,8 @@ interface Props {
     bankName?: string;
     last4?: string;
     opening: number;
-  }) => BankAccount | null;
-  onImport: (inputs: TxInput[]) => void;
+  }) => BankAccount | null | Promise<BankAccount | null>;
+  onImport: (inputs: TxInput[]) => void | Promise<void>;
   onLoadSelfTest: (t: Transaction[]) => void;
   sources: string[];
   onCreateIncomeSource: (name: string) => string;
@@ -52,6 +56,8 @@ export function SettingsView({
   onRemoveSamples,
   onClearTransactions,
   onFactoryReset,
+  topSlot,
+  selfTestEnabled = true,
 }: Props) {
   const [source, setSource] = useState("Salary");
   const [bankName, setBankName] = useState("");
@@ -61,7 +67,7 @@ export function SettingsView({
 
   const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
 
-  const handleAddBank = (e: FormEvent) => {
+  const handleAddBank = async (e: FormEvent) => {
     e.preventDefault();
     setBankError("");
     const trimmed = bankName.trim();
@@ -79,7 +85,7 @@ export function SettingsView({
       return;
     }
     try {
-      const created = onAddBankAccount({
+      const created = await onAddBankAccount({
         name: trimmed,
         bankName: trimmed,
         last4,
@@ -97,6 +103,8 @@ export function SettingsView({
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">Tools</h1>
+
+      {topSlot}
 
       <section className="rounded-xl border bg-card p-5 shadow-card">
         <h2 className="font-display text-lg font-semibold">Bank accounts</h2>
@@ -153,7 +161,7 @@ export function SettingsView({
               </p>
             ) : (
               <span className="text-xs text-muted-foreground">
-                Saved in this browser and synced with your Chart of accounts.
+                Saved with your books and synced with your Chart of accounts.
               </span>
             )}
             <Button type="submit">+ Add bank</Button>
@@ -162,10 +170,7 @@ export function SettingsView({
 
         <ul className="mt-4 divide-y border-t text-sm">
           {banks.map((b) => (
-            <li
-              key={b.id}
-              className="flex items-center justify-between gap-3 py-2.5"
-            >
+            <li key={b.id} className="flex items-center justify-between gap-3 py-2.5">
               <span className="truncate font-medium">
                 {b.last4 ? `${b.name} ••${b.last4}` : b.name}
               </span>
@@ -198,14 +203,16 @@ export function SettingsView({
         />
       </section>
 
-      <section className="rounded-xl border bg-card p-5 shadow-card">
-        <h2 className="font-display text-lg font-semibold">Engine self-test</h2>
-        <p className="mb-4 mt-1 text-sm text-muted-foreground">
-          Clears your transactions, restores the original sample opening balances and runs the 12
-          scripted cases.
-        </p>
-        <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
-      </section>
+      {selfTestEnabled && (
+        <section className="rounded-xl border bg-card p-5 shadow-card">
+          <h2 className="font-display text-lg font-semibold">Engine self-test</h2>
+          <p className="mb-4 mt-1 text-sm text-muted-foreground">
+            Clears your transactions, restores the original sample opening balances and runs the 12
+            scripted cases.
+          </p>
+          <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
+        </section>
+      )}
 
       <section className="rounded-xl border bg-card p-5 shadow-card">
         <h2 className="font-display text-lg font-semibold">Chart of accounts</h2>

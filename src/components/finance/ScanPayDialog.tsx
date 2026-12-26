@@ -43,7 +43,7 @@ type PayApp = (typeof PAY_APPS)[number];
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onPaid: (input: TxInput, payee: string) => void;
+  onPaid: (input: TxInput, payee: string) => void | Promise<void>;
 }
 
 interface NativeDetector {
@@ -237,14 +237,18 @@ function Body({ onPaid }: Pick<Props, "onPaid">) {
     if (shouldAutoLaunchUpi(navigator.userAgent)) openUpiApp(launchLink);
   };
 
-  const logPayment = () => {
+  const logPayment = async () => {
     if (!pending || logged.current) return;
     logged.current = true;
     try {
-      onPaid(pending.input, pending.name);
-    } catch {
+      await onPaid(pending.input, pending.name);
+    } catch (err) {
       logged.current = false;
-      setError("Could not log the payment. Please try again.");
+      setError(
+        err instanceof Error && err.name === "CloudError"
+          ? err.message
+          : "Could not log the payment. Please try again.",
+      );
     }
   };
 

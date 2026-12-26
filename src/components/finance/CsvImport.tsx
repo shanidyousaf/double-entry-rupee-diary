@@ -51,7 +51,7 @@ export function CsvImport({
   onCreateIncomeSource,
 }: {
   transactions: Transaction[];
-  onImport: (inputs: TxInput[]) => void;
+  onImport: (inputs: TxInput[]) => void | Promise<void>;
   compact?: boolean;
   sources: string[];
   onCreateIncomeSource: (name: string) => string;
@@ -98,11 +98,11 @@ export function CsvImport({
   const patch = (index: number, value: CsvOverride) =>
     setOverrides((prev) => ({ ...prev, [index]: { ...prev[index], ...value } }));
   const selected = drafts.filter((d) => d.selected);
-  const confirm = () => {
+  const confirm = async () => {
     if (submitting.current || !selected.length) return;
     submitting.current = true;
     try {
-      onImport(
+      await onImport(
         selected.map((d) => ({ ...d.input, ...(sample ? { origin: "sample" as const } : {}) })),
       );
       setSummary({
@@ -111,9 +111,13 @@ export function CsvImport({
         total: selected.reduce((sum, d) => sum + d.amount, 0),
       });
       setRows(null);
-    } catch {
+    } catch (err) {
       submitting.current = false;
-      setError("Nothing was imported. Check your rows and try again.");
+      setError(
+        err instanceof Error && err.name === "CloudError"
+          ? err.message
+          : "Nothing was imported. Check your rows and try again.",
+      );
     }
   };
   return (

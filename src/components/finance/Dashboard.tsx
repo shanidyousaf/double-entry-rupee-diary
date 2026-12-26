@@ -22,6 +22,8 @@ interface Props {
   opening: OpeningBalances;
   bankAccounts?: readonly BankAccount[];
   onLoadSelfTest: (t: Transaction[]) => void;
+  /** Hidden while Cloud Sync is on: the self-test replaces local books. */
+  selfTestEnabled?: boolean;
   onScanPay: () => void;
 }
 
@@ -60,6 +62,7 @@ export function Dashboard({
   opening,
   bankAccounts,
   onLoadSelfTest,
+  selfTestEnabled = true,
   onScanPay,
 }: Props) {
   const banks = bankAccounts && bankAccounts.length > 0 ? bankAccounts : [...DEFAULT_BANK_ACCOUNTS];
@@ -93,17 +96,19 @@ export function Dashboard({
     <div className="space-y-5">
       <section className="rounded-2xl bg-ink p-5 text-ink-foreground shadow-card sm:p-7">
         <div className="flex items-start justify-between gap-3">
-          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">Net worth</p>
+          <p className="text-xs uppercase tracking-[0.18em] text-ink-muted">
+            Net worth (own minus owe)
+          </p>
           <BalanceBadge balanced={s.balanced} discrepancy={formatINR(Math.abs(s.discrepancy))} />
         </div>
         <p data-testid="net-worth" className="num mt-3 text-4xl font-semibold sm:text-5xl">
           {formatINR(s.closingNetWorth)}
         </p>
         <p className="mt-3 text-sm text-ink-muted">
-          Balance sheet check: <span className="num">{formatINR(s.totalAssets)}</span> assets ={" "}
-          <span className="num">{formatINR(s.totalLiabilities)}</span> liabilities +{" "}
-          <span className="num">{formatINR(s.openingNetWorth)}</span> opening +{" "}
-          <span className="num">{formatINR(s.netPL)}</span> P&amp;L
+          Does it add up? You own <span className="num">{formatINR(s.totalAssets)}</span> = you owe{" "}
+          <span className="num">{formatINR(s.totalLiabilities)}</span> + starting money{" "}
+          <span className="num">{formatINR(s.openingNetWorth)}</span> + earned minus spent so far{" "}
+          <span className="num">{formatINR(s.netPL)}</span>
         </p>
         <button
           type="button"
@@ -116,11 +121,11 @@ export function Dashboard({
       </section>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <Stat label="Total assets" value={formatINR(s.totalAssets)} />
-        <Stat label="Total liabilities" value={formatINR(s.totalLiabilities)} />
+        <Stat label="What you own" value={formatINR(s.totalAssets)} />
+        <Stat label="What you owe" value={formatINR(s.totalLiabilities)} />
         <div className="col-span-2 lg:col-span-1">
           <Stat
-            label="Monthly P&L surplus"
+            label="This month: income minus spending"
             value={formatINR(monthly.net)}
             hint={`${formatMonth(month)} · ${formatINR(monthly.income)} in, ${formatINR(monthly.expense)} spent`}
             tone={monthly.net < 0 ? "bad" : "good"}
@@ -132,7 +137,7 @@ export function Dashboard({
         <section className="rounded-xl border bg-card p-5 shadow-card">
           <h2 className="font-display text-lg font-semibold">Accounts</h2>
           <div className="mt-4">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">Assets</p>
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">What you own</p>
             <ul className="mt-1 divide-y">
               {assetRows.map((a) => (
                 <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -145,7 +150,7 @@ export function Dashboard({
             </ul>
           </div>
           <div className="mt-4">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">Liabilities</p>
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">What you owe</p>
             <ul className="mt-1 divide-y">
               {liabilityRows.map((a) => (
                 <li key={a.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -211,16 +216,18 @@ export function Dashboard({
         )}
       </section>
 
-      <section className="grid grid-cols-1 items-center gap-3 rounded-xl border border-dashed bg-card/60 p-5 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold">Verify the engine</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Restores sample opening balances and runs 12 scripted steps, including an edit and a
-            delete, to check the final totals.
-          </p>
-        </div>
-        <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
-      </section>
+      {selfTestEnabled && (
+        <section className="grid grid-cols-1 items-center gap-3 rounded-xl border border-dashed bg-card/60 p-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0">
+            <h2 className="font-display text-lg font-semibold">Verify the engine</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Restores sample opening balances and runs 12 scripted steps, including an edit and a
+              delete, to check the final totals.
+            </p>
+          </div>
+          <SelfTestButton hasTransactions={transactions.length > 0} onLoad={onLoadSelfTest} />
+        </section>
+      )}
     </div>
   );
 }
