@@ -14,6 +14,9 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 
+/** Compile-time: true for the static SPA builds (vite.config.spa.ts). */
+const SPA_BUILD = typeof __SPA_BUILD__ !== "undefined" && __SPA_BUILD__ === true;
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -83,29 +86,48 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Zbook — Personal double-entry accounting in ₹" },
-      { name: "description", content: "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR." },
+      {
+        name: "description",
+        content:
+          "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR.",
+      },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "Zbook — Personal double-entry accounting in ₹" },
-      { property: "og:description", content: "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR." },
+      {
+        property: "og:description",
+        content:
+          "Track personal finances with true double-entry books: daily ledger, P&L and balance sheet in INR.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
+      // The static SPA (Android/Capacitor) bundles its CSS and fonts (src/main.tsx), works offline and
+      // must not contact Google Fonts; only the TanStack Start web build links them from here.
+      ...(SPA_BUILD
+        ? []
+        : [
+            {
+              rel: "stylesheet",
+              href: appCss,
+            },
+            { rel: "preconnect", href: "https://fonts.googleapis.com" },
+            {
+              rel: "preconnect",
+              href: "https://fonts.gstatic.com",
+              crossOrigin: "anonymous" as const,
+            },
+            {
+              rel: "stylesheet",
+              href: "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&display=swap",
+            },
+          ]),
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600&display=swap",
-      },
     ],
   }),
-  shellComponent: RootShell,
+  // The SPA mounts into index.html's #root; the <html> shell is only for the SSR web build.
+  ...(SPA_BUILD ? {} : { shellComponent: RootShell }),
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
   errorComponent: ErrorComponent,
