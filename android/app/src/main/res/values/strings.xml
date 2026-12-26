@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zbook</string>
+    <string name="title_activity_main">Zbook</string>
+    <string name="package_name">com.zbook.app</string>
+    <string name="custom_url_scheme">com.zbook.app</string>
+</resources>

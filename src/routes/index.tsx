@@ -15,9 +15,14 @@ import { Dashboard } from "@/components/finance/Dashboard";
 import { LedgerView } from "@/components/finance/LedgerView";
 import { ReportsView } from "@/components/finance/ReportsView";
 import { SettingsView } from "@/components/finance/SettingsView";
+import { CloudSyncCard } from "@/components/finance/CloudSyncCard";
+import { ReconciledConfirmDialog } from "@/components/finance/ReconciledConfirmDialog";
 import { TransactionDialog } from "@/components/finance/TransactionDialog";
 import { ScanPayDialog } from "@/components/finance/ScanPayDialog";
+import { useCloud } from "@/hooks/use-cloud";
 import { useLedger } from "@/hooks/use-ledger";
+import { useGuardedMutation } from "@/hooks/use-guarded-mutation";
+import { toCloudError } from "@/lib/cloud-codec";
 import { incomeSources, type Transaction, type TxInput } from "@/lib/ledger";
 import { formatINR } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -82,7 +87,8 @@ function TabLink({ tab, active, mobile }: { tab: Tab; active: boolean; mobile?: 
 
 function Index() {
   const { tab = "dashboard" } = Route.useSearch();
-  const ledger = useLedger();
+  const cloud = useCloud();
+  const ledger = useLedger(cloud);
   const navigate = Route.useNavigate();
   const sources = incomeSources(ledger.customIncomeSources, ledger.transactions);
   const [scanOpen, setScanOpen] = useState(false);
@@ -91,15 +97,28 @@ function Index() {
     editing: null,
   });
 
-  const save = (input: TxInput) => {
-    if (dialog.editing) {
-      ledger.edit(dialog.editing.id, input);
-      toast.success("Transaction updated");
+  // ZB001 confirmation, plan/sign-in problems and readable error toasts live in one place.
+  const guarded = useGuardedMutation(() => void cloud.refresh());
+  const { attempt, attemptOnce } = guarded;
+
+  const save = async (input: TxInput) => {
+    const editing = dialog.editing;
+    const close = () => setDialog({ open: false, editing: null });
+    if (editing) {
+      await attemptOnce(
+        (o) => ledger.edit(editing.id, input, o),
+        "edit",
+        "Transaction updated",
+        close,
+      );
     } else {
-      ledger.add(input);
-      toast.success("Transaction added");
+      await attemptOnce(() => ledger.add(input), "add", "Transaction added", close);
     }
-    setDialog({ open: false, editing: null });
+  };
+
+  const importMany = async (inputs: TxInput[]) => {
+    await ledger.addMany(inputs);
+    toast.success(`Imported ${inputs.length} transactions`);
   };
 
   return (
@@ -134,6 +153,20 @@ function Index() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-5 md:py-8">
+        {ledger.readOnly && (
+          <p role="status" className="mb-4 rounded-lg border bg-secondary p-3 text-sm">
+            Cloud Sync is read-only because your plan has ended. You can view and export your books
+            in Tools.
+          </p>
+        )}
+        {ledger.loadError && tab !== "tools" && (
+          <p
+            role="alert"
+            className="mb-4 rounded-lg border border-destructive/40 p-3 text-sm text-destructive"
+          >
+            {ledger.loadError}
+          </p>
+        )}
         {!ledger.ready ? (
           <div className="space-y-4" aria-busy="true" aria-label="Loading your books">
             <div className="h-40 animate-pulse rounded-2xl bg-muted" />
@@ -144,14 +177,14 @@ function Index() {
             sources={sources}
             onCreateIncomeSource={ledger.createIncomeSource}
             transactions={ledger.transactions}
-            onImport={(inputs) => {
-              ledger.addMany(inputs);
-              toast.success(`Imported ${inputs.length} transactions`);
-            }}
+            onImport={importMany}
             onEdit={(tx) => setDialog({ open: true, editing: tx })}
-            onDelete={(id) => {
-              ledger.remove(id);
-              toast.success("Transaction deleted and reversed");
+            onDelete={async (id) => {
+              await attempt(
+                (o) => ledger.remove(id, o),
+                "delete",
+                "Transaction deleted and reversed",
+              );
             }}
           />
         ) : tab === "reports" ? (
@@ -174,11 +207,10 @@ function Index() {
             sources={sources}
             onCreateIncomeSource={ledger.createIncomeSource}
             transactions={ledger.transactions}
-            onImport={(inputs) => {
-              ledger.addMany(inputs);
-              toast.success(`Imported ${inputs.length} transactions`);
-            }}
+            onImport={importMany}
             onLoadSelfTest={ledger.loadSelfTest}
+            selfTestEnabled={ledger.mode === "local"}
+            topSlot={<CloudSyncCard cloud={cloud} ledger={ledger} />}
           />
         ) : (
           <Dashboard
@@ -186,6 +218,7 @@ function Index() {
             bankAccounts={ledger.bankAccounts}
             transactions={ledger.transactions}
             onLoadSelfTest={ledger.loadSelfTest}
+            selfTestEnabled={ledger.mode === "local"}
             onScanPay={() => setScanOpen(true)}
           />
         )}
@@ -213,14 +246,27 @@ function Index() {
       <ScanPayDialog
         open={scanOpen}
         onOpenChange={setScanOpen}
-        onPaid={(input, payee) => {
-          ledger.add(input);
+        onPaid={async (input, payee) => {
+          try {
+            await ledger.add(input);
+          } catch (err) {
+            const e = toCloudError(err);
+            if (e.kind === "plan" || e.kind === "auth") void cloud.refresh();
+            throw e;
+          }
           setScanOpen(false);
           void navigate({ to: "/", search: {} });
           toast.success(`Paid ${formatINR(input.amount)} to ${payee}`, {
             description: `Logged to your ledger via ${input.channel}`,
           });
         }}
+      />
+
+      <ReconciledConfirmDialog
+        open={guarded.reconciled !== null}
+        action={guarded.reconciled?.action ?? "delete"}
+        onCancel={guarded.cancelReconciled}
+        onConfirm={() => void guarded.confirmReconciled()}
       />
     </div>
   );

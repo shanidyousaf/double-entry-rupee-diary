@@ -36,10 +36,10 @@ interface Props {
   transactions: Transaction[];
   opening: OpeningBalances;
   needsOpeningSetup: boolean;
-  onSaveOpening: (input: OpeningBalances) => void;
-  onRemoveSamples: () => void;
-  onClearTransactions: () => void;
-  onFactoryReset: () => void;
+  onSaveOpening: (input: OpeningBalances) => void | Promise<void>;
+  onRemoveSamples: () => void | Promise<void>;
+  onClearTransactions: () => void | Promise<void>;
+  onFactoryReset: () => void | Promise<void>;
 }
 
 export function DataManagement({
@@ -77,25 +77,30 @@ export function DataManagement({
       "Delete all transactions and set every opening balance to zero? Custom categories will be kept. This cannot be undone. A second confirmation requires typing RESET.",
     save: "Changing opening balances recalculates all historical assets, liabilities and net worth. Existing transactions are kept and P&L is unchanged. Confirm the starting figures and as-of date are correct.",
   };
-  const execute = () => {
-    if (action === "samples") {
-      onRemoveSamples();
-      toast.success(`Removed ${samples} sample entries`);
-    }
-    if (action === "clear") {
-      onClearTransactions();
-      toast.success("All transactions cleared; opening balances kept");
-    }
-    if (action === "factory") {
-      setResetText("");
-      setFactoryConfirm(true);
-    }
-    if (action === "save") {
-      onSaveOpening(draft);
-      setEditing(false);
-      toast.success("Opening balances saved; books recalculated");
-    }
+  const execute = async () => {
+    const current = action;
     setAction(null);
+    try {
+      if (current === "samples") {
+        await onRemoveSamples();
+        toast.success(`Removed ${samples} sample entries`);
+      }
+      if (current === "clear") {
+        await onClearTransactions();
+        toast.success("All transactions cleared; opening balances kept");
+      }
+      if (current === "factory") {
+        setResetText("");
+        setFactoryConfirm(true);
+      }
+      if (current === "save") {
+        await onSaveOpening(draft);
+        setEditing(false);
+        toast.success("Opening balances saved; books recalculated");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That did not work. Please try again.");
+    }
   };
   return (
     <>
@@ -305,10 +310,16 @@ export function DataManagement({
             <Button
               variant="destructive"
               disabled={resetText !== "RESET"}
-              onClick={() => {
-                onFactoryReset();
-                setFactoryConfirm(false);
-                toast.success("Factory reset complete; set your opening balances");
+              onClick={async () => {
+                try {
+                  await onFactoryReset();
+                  setFactoryConfirm(false);
+                  toast.success("Factory reset complete; set your opening balances");
+                } catch (err) {
+                  toast.error(
+                    err instanceof Error ? err.message : "Reset failed. Please try again.",
+                  );
+                }
               }}
             >
               Reset App Permanently
